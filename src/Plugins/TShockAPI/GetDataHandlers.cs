@@ -940,15 +940,17 @@ namespace TShockAPI
             //chest x
             var x = args.Packet.Position.X;
             //chest y
-            var y = args.Packet.Position.X;
+            var y = args.Packet.Position.Y;
 
-            tsPlayer.ActiveChest = id;
-
-            if (!tsPlayer.HasBuildPermission(x, y) && setting.RegionProtectChests) {
+            if (id >= 0 && setting.RegionProtectChests && !tsPlayer.HasBuildPermission(x, y)) {
+                tsPlayer.ActiveChest = -1;
                 server.Log.Debug(GetString("GetDataHandlers / HandleChestActive rejected build permission and region check {0}", tsPlayer.Name));
                 tsPlayer.SendData(PacketTypes.ChestOpen, "", -1);
-                { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
             }
+            tsPlayer.ActiveChest = id;
         }
 
         private static void HandlePlayerZone_NullCheck(ref ReceivePacketEvent<PlayerZone> args) {
