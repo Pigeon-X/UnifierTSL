@@ -10,6 +10,7 @@ using Terraria.Localization;
 using Terraria.Net.Sockets;
 using TrProtocol;
 using TrProtocol.NetPackets;
+using UnifiedServerProcess;
 using UnifierTSL.Events.Handlers;
 using UnifierTSL.Extensions;
 using UnifierTSL.Logging;
@@ -22,6 +23,8 @@ namespace UnifierTSL
 {
     public class UnifiedServerCoordinator
     {
+        public static readonly RootContext PendingRoot = new("PendingConnection");
+
         private unsafe class PendingConnection(int index)
         {
             public readonly int Index = index;
@@ -34,38 +37,27 @@ namespace UnifierTSL
                 players[Index] = player;
 
                 RemoteClient client = globalClients[Index];
+                RootContext owner = GetClientCurrentlyServer(Index) ?? PendingRoot;
+                client.Reset(owner);
                 client.ClientUUID = ReceivedUUID = null;
                 client.Name = player.name = string.Empty;
 
                 totalData = 0;
                 client.Data.Clear();
-                client.TimeOutTimer = 0;
-                client.State = 0;
-                client._isReading = false;
-                client.PendingTermination = false;
-                client.PendingTerminationApproved = false;
-                client.SpamClear();
-                client.IsActive = false;
-
-                client.Socket?.Close();
-                client.Socket = socket;
+                client.Activate(PendingRoot, socket);
+                SetClientCurrentlyServer(Index, null);
             }
             public void Update(RemoteClient client) {
-                if (!client.IsActive) {
-                    client.State = 0;
-                    client.IsActive = true;
-                }
-
                 if (client._isReading) {
                     return;
                 }
 
                 try {
-                    if (client.Socket.IsDataAvailable()) {
+                    if (client.Socket.IsDataAvailable(PendingRoot)) {
                         client._isReading = true;
-                        client.Socket.AsyncReceive(client.ReadBuffer, 0, client.ReadBuffer.Length, delegate (object state, int length) {
+                        client.Socket.AsyncReceive(PendingRoot, client.ReadBuffer, 0, client.ReadBuffer.Length, delegate (object state, int length) {
                             if (length == 0) {
-                                client.PendingTermination = true;
+                                client.RequestTermination("Remote socket closed during connection setup.");
                             }
                             else {
                                 try {
@@ -74,22 +66,22 @@ namespace UnifierTSL
                                     ProcessBytes(client);
                                 }
                                 catch {
-                                    client.PendingTermination = true;
+                                    client.RequestTermination("Failed to process connection setup data.");
                                 }
                             }
 
                             client._isReading = false;
-                        });
+                        }, null);
                     }
                 }
                 catch {
-                    client.PendingTermination = true;
+                    client.RequestTermination("Failed to receive connection setup data.");
                 }
             }
             private void ProcessBytes(RemoteClient client) {
 
-                if (client.PendingTermination) {
-                    client.PendingTerminationApproved = true;
+                if (client.Status == RemoteClient.ConnStatus.PendingTermination) {
+                    client.ApproveTermination();
                     return;
                 }
                 int readPosition = 0;
@@ -99,7 +91,7 @@ namespace UnifierTSL
                         int packetLength = BitConverter.ToUInt16(readBuffer, readPosition);
 
                         if (packetLength < 3 || packetLength > 1000) {
-                            client.PendingTermination = true;
+                            client.RequestTermination("Invalid packet length during connection setup.");
                             return;
                         }
 
@@ -109,8 +101,8 @@ namespace UnifierTSL
 
                             ProcessPacket(readPosition + 2, packetLength - 2);
 
-                            if (client.PendingTermination) {
-                                client.PendingTerminationApproved = true;
+                            if (client.Status == RemoteClient.ConnStatus.PendingTermination) {
+                                client.ApproveTermination();
                                 break;
                             }
 
@@ -165,7 +157,7 @@ namespace UnifierTSL
                     void* endPtr = buffer + packetStart + contentLength;
                     switch (type) {
                         case MessageID.ClientHello: {
-                                ClientHello msg = new(ref readPtr, endPtr);
+                                ClientHello msg = new(ref readPtr);
                                 UnifierApi.EventHub.Netplay.ConnectEvent.Invoke(new Connect(client, msg.Version), out bool handled);
                                 if (handled) {
                                     return;
@@ -190,7 +182,7 @@ namespace UnifierTSL
                                 }
                                 UnifierApi.EventHub.Coordinator.CheckVersion.Invoke(ref checkCanJoin);
                                 if (!checkCanJoin.CanJoin) {
-                                    sender.Kick(Lang.mp[4].ToNetworkText());
+                                    sender.Kick(Lang.mp[4].ToNetworkText(PendingRoot));
                                     break;
                                 }
                                 if (!string.IsNullOrEmpty(ServerPassword)) {
@@ -203,24 +195,24 @@ namespace UnifierTSL
                                 break;
                             }
                         case MessageID.SendPassword: {
-                                SendPassword msg = new(ref readPtr, endPtr);
+                                SendPassword msg = new(ref readPtr);
                                 if (msg.Password == ServerPassword) {
                                     client.State = 1;
                                     sender.SendFixedPacket(new LoadPlayer((byte)Index, false));
                                 }
                                 else {
-                                    sender.Kick(Lang.mp[1].ToNetworkText());
+                                    sender.Kick(Lang.mp[1].ToNetworkText(PendingRoot));
                                 }
                                 break;
                             }
                         case MessageID.SyncPlayer: {
-                                SyncPlayer msg = new(ref readPtr, endPtr);
+                                SyncPlayer msg = new(ref readPtr);
                                 player.ApplySyncPlayerPacket(msg);
                                 client.Name = msg.Name;
                                 break;
                             }
                         case MessageID.ClientUUID: {
-                                ClientUUID msg = new(ref readPtr, endPtr);
+                                ClientUUID msg = new(ref readPtr);
                                 var uuid = msg.UUID.Trim();
 
                                 if (!Guid.TryParse(uuid, out _)) {
@@ -235,7 +227,7 @@ namespace UnifierTSL
 
                                 UnifierApi.EventHub.Netplay.ReceiveFullClientInfoEvent.Invoke(new(client, player, sender), out bool h);
                                 if (h) {
-                                    if (!client.PendingTermination || !client.PendingTerminationApproved) {
+                                    if (client.Status == RemoteClient.ConnStatus.Active) {
                                         sender.Kick(NetworkText.FromLiteral(GetString("You are not allowed to join this server.")));
                                     }
                                     return;
@@ -256,7 +248,7 @@ namespace UnifierTSL
                                     SyncPlayer playerData = player.CreateSyncPacket(Index);
                                     Player serverPlayer = players[Index] = joinServer.Main.player[Index];
                                     serverPlayer.ApplySyncPlayerPacket(in playerData, false);
-                                    globalClients[Index].ResetSections(joinServer);
+                                    ResetClientSections(globalClients[Index], joinServer);
 
                                     SetClientCurrentlyServer(Index, joinServer);
                                     // Player.Spawn activates the slot after WorldData and tile-data synchronization.
@@ -272,8 +264,12 @@ namespace UnifierTSL
 
                                 break;
                             }
+                        case (MessageID)67 when contentLength >= 3 && Environment.GetEnvironmentVariable("UTSL_PREAUTH_OBSERVE_PASS") != "0":
+                            UnifierApi.EventHub.Netplay.PreAuthPacket.Invoke(
+                                new PreAuthPacketEvent(Index, buffer + packetStart, endPtr), out _);
+                            break;
                         default: {
-                                sender.Kick(Lang.mp[2].ToNetworkText());
+                                sender.Kick(Lang.mp[2].ToNetworkText(PendingRoot));
 
                                 Logger.Warning(
                                     category: "PendingConnection",
@@ -312,6 +308,25 @@ namespace UnifierTSL
             }
         }
         public static void RemoveServer(ServerContext server) {
+            // 先把仍绑定在这个世界上的连接解绑。否则它们的 socket 还连着、GetClientCurrentlyServer 仍返回
+            // 这个已被移除的世界，但该世界的线程已死、Dispatcher 已释放 —— 连接会永久"假死"
+            //（命令与聊天全部失效），并且由于 from.Dispatcher.CheckAccess() 恒为 false 而无法再被转移出去。
+            for (int i = 0; i < globalClients.Length; i++) {
+                if (!ReferenceEquals(GetClientCurrentlyServer(i), server)) {
+                    continue;
+                }
+                if (globalClients[i] is RemoteClient client) {
+                    // 与 UpdateConnectedClients 里的 client.Update(server) 使用同一把锁，避免并发改状态
+                    lock (client) {
+                        SetClientCurrentlyServer(i, null);
+                        client.RequestTermination($"Server '{server.Name}' was removed.");
+                        client.ApproveTermination();
+                    }
+                } else {
+                    SetClientCurrentlyServer(i, null);
+                }
+                players[i] = new();
+            }
             if (ImmutableInterlocked.Update(ref servers, arr => arr.Remove(server))) {
                 UnifierApi.EventHub.Server.RemoveServer.Invoke(new(server));
                 UnifierApi.EventHub.Server.ServerListChanged.Invoke(new());
@@ -353,6 +368,9 @@ namespace UnifierTSL
                     whoAmI = i
                 };
             }
+            // Reset runs before world selection. Keep its player replacements local to pending connections.
+            PendingRoot.Main.player = new Player[Netplay.MaxConnections + 1];
+            PendingRoot.NetMessage.buffer = globalMsgBuffers;
             broadcastClient = new UdpClient();
         }
         private static Thread? ServerLoopThread;
@@ -361,8 +379,7 @@ namespace UnifierTSL
         public static void Launch(int listenPort, string password = "") {
             ServerPassword = password;
             broadcastClient.EnableBroadcast = true;
-            bool shouldListenAtStartup = servers.Length > 0;
-            if (!listenerController.TryRebindPort(listenPort, hasListeningWork: shouldListenAtStartup, out ListenerChange change)) {
+            if (!listenerController.TryRebindPort(listenPort, hasListeningWork: false, out ListenerChange change)) {
                 Logger.Warning(
                     category: "Listener",
                     message: GetParticularString("{0} is requested listen port", $"Cannot initialize listener to invalid port '{listenPort}'."));
@@ -490,7 +507,7 @@ namespace UnifierTSL
                 return false;
             }
             try {
-                return GetClientCurrentlyServer(clientIndex) == self.root && globalClients[clientIndex].IsConnected();
+                return GetClientCurrentlyServer(clientIndex) == self.root && globalClients[clientIndex].IsConnected(self.root);
             }
             finally {
                 Monitor.Exit(sender.RoutePublicationGate);
@@ -526,8 +543,9 @@ namespace UnifierTSL
                 if (GetClientCurrentlyServer(clientIndex) != server) {
                     return;
                 }
-                if (server.Main.dedServ && server.Netplay.Clients[clientIndex].PendingTermination) {
-                    server.Netplay.Clients[clientIndex].PendingTerminationApproved = true;
+                RemoteClient client = server.Netplay.Clients[clientIndex];
+                if (server.Main.dedServ && client.Status == RemoteClient.ConnStatus.PendingTermination) {
+                    client.ApproveTermination();
                     buffer.checkBytes = false;
                     return;
                 }
@@ -538,7 +556,7 @@ namespace UnifierTSL
                         int packetLength = BitConverter.ToUInt16(buffer.readBuffer, readPosition);
 
                         if (packetLength < 3 || packetLength > 1000) {
-                            server.Netplay.Clients[clientIndex].PendingTermination = true;
+                            client.RequestTermination("Invalid packet length.");
                             return;
                         }
 
@@ -549,11 +567,11 @@ namespace UnifierTSL
                                 NetPacketHandler.ProcessBytes(server, buffer, readPosition + 2, packetLength - 2);
                             }
                             catch (Exception exception) {
-                                netMsg.LogMessageError(clientIndex, buffer.readBuffer[readPosition + 2].ToString(), exception);
+                                server.Log.Warning($"ReceivePacket {buffer.readBuffer[readPosition + 2]} client {clientIndex}", ex: exception);
                             }
 
-                            if (server.Main.dedServ && server.Netplay.Clients[clientIndex].PendingTermination) {
-                                server.Netplay.Clients[clientIndex].PendingTerminationApproved = true;
+                            if (server.Main.dedServ && client.Status == RemoteClient.ConnStatus.PendingTermination) {
+                                client.ApproveTermination();
                                 buffer.checkBytes = false;
                                 break;
                             }
@@ -626,23 +644,29 @@ namespace UnifierTSL
                     RemoteClient client = globalClients[i];
                     ServerContext? server = GetClientCurrentlyServer(i);
                     if (server is not null) {
-                        if (client.PendingTermination) {
-                            if (client.PendingTerminationApproved) {
-                                client.Reset(server);
-                                server.NetMessage.SyncDisconnectedPlayer(i);
-
-                                bool active = server.Main.player[i].active;
-                                server.Main.player[i].active = false;
-                                if (active) {
-                                    server.Player.Hooks.PlayerDisconnect(i);
-                                }
-
-                                client.Socket = null;
-                                // SetClientCurrentlyServer(i, main);
-                            }
+                        if (client.Status == RemoteClient.ConnStatus.PendingTermination) {
+                            client.ApproveTermination();
                             continue;
                         }
-                        if (client.IsConnected()) {
+                        if (client.Status == RemoteClient.ConnStatus.Terminated) {
+                            // Preserve the player instance until disconnect synchronization and hooks have run.
+                            Player boundPlayer = server.Main.player[i];
+                            bool wasActive = boundPlayer is not null && boundPlayer.active;
+
+                            client.Reset(server);
+                            server.NetMessage.SyncDisconnectedPlayer(i);
+
+                            if (wasActive) {
+                                server.Player.Hooks.PlayerDisconnect(i);
+                            }
+                            if (boundPlayer is not null) {
+                                boundPlayer.active = false;
+                            }
+                            server.Main.player[i].active = false;
+                            SetClientCurrentlyServer(i, null);
+                            continue;
+                        }
+                        if (client.IsConnected(server)) {
                             activeConnections += 1;
                             lock (client) {
                                 client.Update(server);
@@ -655,12 +679,15 @@ namespace UnifierTSL
                         }
                     }
                     else {
-                        if (client.PendingTermination) {
-                            if (client.PendingTerminationApproved) {
-                                ResetUnboundClientState(client);
-                            }
+                        if (client.Status == RemoteClient.ConnStatus.PendingTermination) {
+                            client.ApproveTermination();
+                            continue;
                         }
-                        if (client.IsConnected()) {
+                        if (client.Status == RemoteClient.ConnStatus.Terminated) {
+                            ResetUnboundClientState(client);
+                            continue;
+                        }
+                        if (client.IsConnected(PendingRoot)) {
                             activeConnections += 1;
                             lock (client) {
                                 pendingConnects[i].Update(client);
@@ -668,9 +695,9 @@ namespace UnifierTSL
                             continue;
                         }
                     }
-                    if (client.IsActive) {
-                        client.PendingTermination = true;
-                        client.PendingTerminationApproved = true;
+                    if (client.Status == RemoteClient.ConnStatus.Active) {
+                        client.RequestTermination("Socket is no longer connected.");
+                        client.ApproveTermination();
                         continue;
                     }
                 }
@@ -699,23 +726,25 @@ namespace UnifierTSL
         // Used only for pre-routing cleanup when the client is not bound to any server context.
         // Routed clients must use the standard server-bound reset path instead.
         static void ResetUnboundClientState(RemoteClient client) {
-            client.Data.Clear();
-
-            client.ClientUUID = null;
-
-            client.TimeOutTimer = 0;
-            client.State = 0;
-            client._isReading = false;
-            client.PendingTermination = false;
-            client.PendingTerminationApproved = false;
-            client.SpamClear();
-            client.IsActive = false;
+            client.Reset(PendingRoot);
 
             var plr = players[client.Id] = new();
             plr.active = false;
 
             globalMsgBuffers[client.Id].Reset();
-            client.Socket?.Close();
+        }
+
+        private static void ResetClientSections(RemoteClient client, ServerContext destination) {
+            int width = destination.Main.maxSectionsX;
+            int height = destination.Main.maxSectionsY;
+            if (client.TileSections.GetLength(0) < width || client.TileSections.GetLength(1) < height ||
+                client.TileSectionsCheckTime.GetLength(0) < width || client.TileSectionsCheckTime.GetLength(1) < height) {
+                client.TileSections = new bool[width, height];
+                client.TileSectionsCheckTime = new uint[width, height];
+                return;
+            }
+            Array.Clear(client.TileSections);
+            Array.Clear(client.TileSectionsCheckTime);
         }
 
         public static int GetClientSpace() {
@@ -764,8 +793,9 @@ namespace UnifierTSL
                     UnifierApi.EventHub.Coordinator.CreateSocket.Invoke(ref e);
                     OnConnectionAccepted(e.Socket ?? new TcpSocket(client), session);
                 }
-                catch {
-
+                catch (Exception error) {
+                    client.Dispose();
+                    Logger.Warning("ConnectionAccept", ex: error);
                 }
             }
         }
@@ -851,7 +881,7 @@ namespace UnifierTSL
                 }
             }
             for (int i = 0; i < Main.maxPlayers; i++) {
-                if (!globalClients[i].IsConnected()) {
+                if (!globalClients[i].IsConnected(PendingRoot)) {
                     return i;
                 }
             }
@@ -859,7 +889,7 @@ namespace UnifierTSL
         }
 
         private static bool HasListeningWork() {
-            return servers.Any(s => s.IsRunning || s.RunningThread?.IsAlive == true) && GetClientSpace() > 0;
+            return servers.Any(s => s.IsRunning) && GetClientSpace() > 0;
         }
 
         public static void TransferPlayerToServer(byte plr, ServerContext to, bool ignoreChecks = false) {
@@ -870,6 +900,9 @@ namespace UnifierTSL
             if (!from.Dispatcher.CheckAccess()) {
                 throw new InvalidOperationException("Player transfer must be initiated on the source server update thread.");
             }
+            // 必须同尺寸。跨尺寸转移【不会越界】（客户端 tile 数组按最大世界分配），但会造成
+            // 客户端边界处读到新世界之外的旧图格 —— 表现为空气墙与显示错乱；
+            // 1.4.5.8 加入这道检查正是为了它。想要跨尺寸，只能先做客户端侧的图格重建。
             if (from.Main.maxTilesX != to.Main.maxTilesX || from.Main.maxTilesY != to.Main.maxTilesY) {
                 Logger.Warning(
                     category: "PlayerTransfer",
@@ -885,7 +918,7 @@ namespace UnifierTSL
             MessageBuffer msgBuffer = globalMsgBuffers[plr];
             lock (msgBuffer) {
                 RemoteClient client = globalClients[plr];
-                if (GetClientCurrentlyServer(plr) != from || !client.IsConnected() || client.PendingTermination ||
+                if (GetClientCurrentlyServer(plr) != from || !client.IsConnected(from) || client.Status != RemoteClient.ConnStatus.Active ||
                     client.State != 10 || !from.Main.player[plr].active ||
                     (!to.IsRunning && !ignoreChecks)) {
                     return;
@@ -905,7 +938,7 @@ namespace UnifierTSL
                         to.Main.player[plr] = player;
                         player.active = false;
 
-                        client.ResetSections(to);
+                        ResetClientSections(client, to);
                         SetClientCurrentlyServer(plr, to);
                         to.SyncServerOnlineToPlayer(plr);
                         player.Spawn(to, PlayerSpawnContext.SpawningIntoWorld);
@@ -917,6 +950,9 @@ namespace UnifierTSL
                             category: "PlayerTransfer",
                             message: GetParticularString("{0} is player name, {1} is source server name, {2} is destination server name", $"Failed to transfer player '{client.Name}' from {from.Name} to {to.Name}."),
                             ex: ex);
+                        // 回滚路由绑定：让后续断线清理作用在源世界（与目标世界对象已交换的事实相比，
+                        // 指向一个仍然活着的世界总是更安全；kick 后客户端重连会走完整的干净路径）。
+                        try { SetClientCurrentlyServer(plr, from); } catch { }
                         sender.Kick(NetworkText.FromLiteral("Server transfer failed."));
                         return;
                     }

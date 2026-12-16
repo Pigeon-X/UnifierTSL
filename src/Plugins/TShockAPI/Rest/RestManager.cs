@@ -1050,6 +1050,7 @@ namespace TShockAPI
                 return ret;
 
             TSPlayer player = (TSPlayer)ret;
+            var server = player.GetCurrentServer();
             var inventory = player.TPlayer.inventory.Where(p => !p.IsAir).ToList();
             var equipment = player.TPlayer.armor.Where(p => !p.IsAir).ToList();
             var dyes = player.TPlayer.dye.Where(p => !p.IsAir).ToList();
@@ -1062,9 +1063,9 @@ namespace TShockAPI
                 {"registered", player.Account?.Registered},
                 {"muted", player.mute },
                 {"position", player.TileX + "," + player.TileY},
-                {"inventory", string.Join(", ", inventory.Select(p => (p.Name + ":" + p.stack)))},
+                {"inventory", string.Join(", ", inventory.Select(p => (Lang.GetItemNameValue(p.type) + ":" + p.stack)))},
                 {"armor", string.Join(", ", equipment.Select(p => (p.type + ":" + p.prefix)))},
-                {"dyes", string.Join(", ", dyes.Select(p => (p.Name)))},
+                {"dyes", string.Join(", ", dyes.Select(p => Lang.GetItemNameValue(p.type)))},
                 {"buffs", string.Join(", ", player.TPlayer.buffType)}
             };
         }

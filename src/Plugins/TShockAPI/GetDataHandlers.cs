@@ -607,7 +607,7 @@ namespace TShockAPI
                     var NetMessage = server.NetMessage;
                     NetMessage.buffer[tsPlayer.Index].broadcast = true;
                     NetMessage.SyncConnectedPlayer(tsPlayer.Index);
-                    var isHost = NetMessage.DoesPlayerSlotCountAsAHost(tsPlayer.Index);
+                    var isHost = server.Netplay.DoesPlayerSlotCountAsAHost(tsPlayer.Index);
                     server.Main.countsAsHostForGameplay[tsPlayer.Index] = isHost;
                     if (isHost)
                         NetMessage.TrySendData((int)PacketTypes.SetCountsAsHostForGameplay, tsPlayer.Index, -1, null, tsPlayer.Index, true.ToInt());
@@ -747,21 +747,35 @@ namespace TShockAPI
         private static void HandleProjectileNew(ref ReceivePacketEvent<SyncProjectile> args) {
             var tsPlayer = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
-            var key = args.Packet.Key;
+            var projectileSlot = args.Packet.ProjSlot;
+            var playerSlot = args.Packet.PlayerSlot;
 
-            if (key.Spawner != tsPlayer.Index || key.Index >= Main.maxProjectiles) {
+            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length) {
                 return;
             }
 
-            lock (tsPlayer.RecentlyCreatedProjectiles) {
-                if (!tsPlayer.RecentlyCreatedProjectiles.Any(p => p.Key == key)) {
-                    tsPlayer.RecentlyCreatedProjectiles.Add(new ProjectileStruct() {
-                        Key = key,
-                        Type = args.Packet.ProjType,
-                        CreatedAt = DateTime.Now
-                    });
+            var projectileType = args.Packet.ProjType;
+            args.PacketProcessed = (in ReceivePacketEvent<SyncProjectile> _, PacketHandleMode mode) => {
+                if (mode != PacketHandleMode.None) {
+                    return;
                 }
-            }
+
+                var projectile = server.Main.projectile[projectileSlot];
+                var key = projectile.key;
+                if (!projectile.active || key.Index != projectileSlot || key.Spawner != playerSlot) {
+                    return;
+                }
+
+                lock (tsPlayer.RecentlyCreatedProjectiles) {
+                    if (!tsPlayer.RecentlyCreatedProjectiles.Any(p => p.Key == key)) {
+                        tsPlayer.RecentlyCreatedProjectiles.Add(new ProjectileStruct() {
+                            Key = key,
+                            Type = projectileType,
+                            CreatedAt = DateTime.Now
+                        });
+                    }
+                }
+            };
         }
 
         private static void HandleNpcStrike(ref ReceivePacketEvent<StrikeNPC> args) {
@@ -775,14 +789,16 @@ namespace TShockAPI
             var direction = (byte)(args.Packet.HitDirection - 1);
             var crit = args.Packet;
 
-            if (id >= Main.maxNPCs) {
+            if (id < 0 || id >= server.Main.npc.Length) {
                 args.HandleMode = PacketHandleMode.Cancel;
                 args.StopPropagation = true;
                 return;
             }
 
             var npc = server.Main.npc[id];
-            if (npc.generation != args.Packet.NPCGeneration) {
+            if (!npc.active) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
                 return;
             }
 
@@ -790,7 +806,6 @@ namespace TShockAPI
             //    { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
 
             if (npc.townNPC && !tsPlayer.HasPermission(Permissions.hurttownnpc)) {
-                tsPlayer.MsgSender.SendFixedPacket(new DamageNPCAck());
                 tsPlayer.SendErrorMessage(GetString("You do not have permission to hurt Town NPCs."));
                 tsPlayer.SendData(PacketTypes.NpcUpdate, "", id);
                 server.Log.Debug(GetString($"GetDataHandlers / HandleNpcStrike rejected npc strike {tsPlayer.Name}"));
@@ -799,7 +814,6 @@ namespace TShockAPI
 
             if (npc.netID == NPCID.EmpressButterfly) {
                 if (!tsPlayer.HasPermission(Permissions.summonboss)) {
-                    tsPlayer.MsgSender.SendFixedPacket(new DamageNPCAck());
                     tsPlayer.SendErrorMessage(GetString("You do not have permission to summon the Empress of Light."));
                     tsPlayer.SendData(PacketTypes.NpcUpdate, "", id);
                     server.Log.Debug(GetString($"GetDataHandlers / HandleNpcStrike rejected EoL summon from {tsPlayer.Name}"));
@@ -814,7 +828,6 @@ namespace TShockAPI
 
             if (npc.netID == NPCID.CultistDevote || npc.netID == NPCID.CultistArcherBlue) {
                 if (!tsPlayer.HasPermission(Permissions.summonboss)) {
-                    tsPlayer.MsgSender.SendFixedPacket(new DamageNPCAck());
                     tsPlayer.SendErrorMessage(GetString("You do not have permission to summon the Lunatic Cultist!"));
                     tsPlayer.SendData(PacketTypes.NpcUpdate, "", id);
                     server.Log.Debug(GetString($"GetDataHandlers / HandleNpcStrike rejected Cultist summon from {tsPlayer.Name}"));
@@ -828,8 +841,14 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            var key = args.Packet.Key;
-            if (key.Spawner != tsPlayer.Index || key.Index >= Main.maxProjectiles || !key.TryGetActive(server, out var projectile)) {
+            var projectileSlot = args.Packet.ProjSlot;
+            var playerSlot = args.Packet.PlayerSlot;
+            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length) {
+                return;
+            }
+
+            var key = server.Main.projectile[projectileSlot].key;
+            if (key.Spawner != playerSlot || key.Index != projectileSlot || !key.TryGetActive(server, out var projectile)) {
                 return;
             }
 
@@ -1449,7 +1468,7 @@ namespace TShockAPI
                         server.Log.Debug(GetString("GetDataHandlers / HandleSpawnBoss unknown boss {0} summoned by {1}", thingType, tsPlayer.Name));
                     NPC npc = new();
                     npc.SetDefaults(server, thingType);
-                    thing = GetString("{0} summoned the {1}!", tsPlayer.Name, npc.FullName);
+                    thing = GetString("{0} summoned the {1}!", tsPlayer.Name, Lang.GetNPCNameValue(npc.netID));
                     break;
             }
 

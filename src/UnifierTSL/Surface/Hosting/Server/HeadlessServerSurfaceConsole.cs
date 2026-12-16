@@ -72,6 +72,8 @@ internal sealed class HeadlessServerSurfaceConsole : ServerSurfaceConsole
 
     protected override ISurfaceSession Session => session;
 
+    public override bool CanReadInput => false;
+
     public override string? ReadLine() {
         throw CreateInputNotSupportedException();
     }

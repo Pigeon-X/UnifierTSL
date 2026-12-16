@@ -203,7 +203,7 @@ namespace TShockAPI.Commanding.V2
             NPC target) {
             var tsPlayer = context.Player!;
             tsPlayer.Teleport(target.Bottom, true);
-            return CommandOutcome.Success(GetString("Teleported to the '{0}'.", target.FullName));
+            return CommandOutcome.Success(GetString("Teleported to the '{0}'.", Lang.GetNPCNameValue(target.netID)));
         }
 
         [MismatchHandler]

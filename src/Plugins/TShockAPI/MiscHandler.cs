@@ -773,6 +773,9 @@ namespace TShockAPI
                 return;
             }
             var server = player.GetCurrentServer();
+            if (server is null || !ReferenceEquals(server, self.root)) {
+                return;
+            }
             var serverPlr = server.GetExtension<TSServerPlayer>();
             var setting = Config.GetServerSettings(server.Name);
 
@@ -797,6 +800,9 @@ namespace TShockAPI
             }
 
             player.SendFileTextAsMessage(FileTools.MotdPath);
+            if (!ReferenceEquals(TShock.Players[plr], player) || !ReferenceEquals(player.GetCurrentServer(), server)) {
+                return;
+            }
 
             string pvpMode = setting.PvPMode.ToLowerInvariant();
             if (pvpMode is PvPModes.Always or PvPModes.PvPWithNoTeam) {

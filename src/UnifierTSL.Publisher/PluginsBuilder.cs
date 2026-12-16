@@ -40,7 +40,7 @@ public class PluginsBuilder(string RelativePluginProjectDir)
     }
 
     static ImmutableArray<string> Build(string rid, string solutionDir, List<FileInfo> projects) {
-        string[] files = new string[projects.Count * 2]; // dll and pdb
+        List<string> files = [];
 
         for (int i = 0; i < projects.Count; i++) {
             var project = projects[i];
@@ -80,8 +80,16 @@ public class PluginsBuilder(string RelativePluginProjectDir)
                     $"Failed to publish {relativePath}: {error}\nStdout: {output}");
             }
 
-            files[i * 2] = Path.Combine(outputDir, projectName + ".dll");
-            files[i * 2 + 1] = Path.Combine(outputDir, projectName + ".pdb");
+            var assemblyPath = Path.Combine(outputDir, projectName + ".dll");
+            if (!File.Exists(assemblyPath)) {
+                throw new InvalidOperationException($"Build output is missing {assemblyPath}");
+            }
+            files.Add(assemblyPath);
+
+            var symbolsPath = Path.Combine(outputDir, projectName + ".pdb");
+            if (File.Exists(symbolsPath)) {
+                files.Add(symbolsPath);
+            }
         }
 
         return [.. files];

@@ -2,6 +2,7 @@
 using System.Globalization;
 using Terraria;
 using Terraria.ID;
+using Terraria.Localization;
 using TShockAPI.ConsolePrompting;
 using TShockAPI.DB;
 using TShockAPI.Localization;
@@ -463,6 +464,7 @@ namespace TShockAPI.Commanding
             return attribute.ConsumptionMode == ItemConsumptionMode.GreedyPhrase
                 ? BindGreedyItemId(context, attribute)
                 : BindItemToken(
+                    context,
                     attribute.LookupMode == TSItemLookupMode.LegacyCommand
                         ? ResolveRawSearchToken(context)
                         : ResolveSearchToken(context),
@@ -491,7 +493,7 @@ namespace TShockAPI.Commanding
                 var token = attribute.LookupMode == TSItemLookupMode.LegacyCommand
                     ? string.Join(' ', context.UserArguments.Skip(context.UserIndex).Take(tokenCount))
                     : string.Join(' ', context.UserArguments.Skip(context.UserIndex).Take(tokenCount)).Trim();
-                var result = BindItemToken(token, tokenCount, attribute);
+                var result = BindItemToken(context, token, tokenCount, attribute);
                 if (result.IsSuccess) {
                     candidates.AddRange(result.Candidates);
                     continue;
@@ -511,11 +513,12 @@ namespace TShockAPI.Commanding
         }
 
         private static CommandParamBindingResult BindItemToken(
+            CommandParamBindingContext context,
             string token,
             int consumedTokens,
             TSItemRefAttribute attribute) {
             return attribute.LookupMode == TSItemLookupMode.LegacyCommand
-                ? BindLegacyItemToken(token, consumedTokens, attribute)
+                ? BindLegacyItemToken(context, token, consumedTokens, attribute)
                 : BindPromptItemToken(token, consumedTokens, attribute);
         }
 
@@ -560,6 +563,7 @@ namespace TShockAPI.Commanding
         }
 
         private static CommandParamBindingResult BindLegacyItemToken(
+            CommandParamBindingContext context,
             string token,
             int consumedTokens,
             TSItemRefAttribute attribute) {
@@ -575,7 +579,7 @@ namespace TShockAPI.Commanding
             if (matches.Count > 1) {
                 return CommandParamBindingResult.Failure(BuildItemFailureOutcome(
                     token,
-                    matches.Select(static item => $"{item.Name}({item.type})"),
+                    matches.Select(item => $"{Lang.GetItemNameValue(item.type)}({item.type})"),
                     invalidNumericId: false,
                     attribute), consumedTokens);
             }
@@ -844,7 +848,7 @@ namespace TShockAPI.Commanding
 
             if (matches.Count > 1) {
                 return CommandParamBindingResult.Failure(
-                    BuildMultipleMatchOutcome(matches.Select(static npc => $"{npc.FullName}({npc.type})")),
+                    BuildMultipleMatchOutcome(matches.Select(npc => $"{Lang.GetNPCNameValue(npc.netID)}({npc.type})")),
                     ResolveConsumedTokens(context));
             }
 
@@ -981,13 +985,14 @@ namespace TShockAPI.Commanding
             List<NPC> matches = [];
             foreach (var npc in scope!.Main.npc.Where(static npc => npc.active)) {
                 var englishName = EnglishLanguage.GetNpcNameById(npc.netID);
-                if (string.Equals(npc.FullName, search, StringComparison.InvariantCultureIgnoreCase)
+                var displayName = Lang.GetNPCNameValue(npc.netID);
+                if (string.Equals(displayName, search, StringComparison.InvariantCultureIgnoreCase)
                     || string.Equals(englishName, search, StringComparison.InvariantCultureIgnoreCase)) {
                     matches = [npc];
                     break;
                 }
 
-                if (npc.FullName.StartsWith(search, StringComparison.InvariantCultureIgnoreCase)
+                if (displayName.StartsWith(search, StringComparison.InvariantCultureIgnoreCase)
                     || englishName?.StartsWith(search, StringComparison.InvariantCultureIgnoreCase) == true) {
                     matches.Add(npc);
                 }
@@ -1003,7 +1008,7 @@ namespace TShockAPI.Commanding
             }
 
             if (matches.Count > 1) {
-                return CommandParamBindingResult.Failure(BuildMultipleMatchOutcome(matches.Select(static npc => $"{npc.FullName}({npc.whoAmI})")));
+                return CommandParamBindingResult.Failure(BuildMultipleMatchOutcome(matches.Select(npc => $"{Lang.GetNPCNameValue(npc.netID)}({npc.whoAmI})")));
             }
 
             return CommandParamBindingResult.Success(matches[0], ResolveConsumedTokens(context));

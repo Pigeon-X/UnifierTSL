@@ -690,7 +690,12 @@ namespace UnifierTSL.Terminal.Shell
         }
 
         private void TickFooterAnimation() {
-            lock (sync) {
+            // A console call can stall while holding the lock. Skip this cosmetic frame
+            // so overlapping timer callbacks leave thread-pool workers available.
+            if (!Monitor.TryEnter(sync)) {
+                return;
+            }
+            try {
                 footerAnimationTick += 1;
                 bool hasFooterTarget = HasFooterTargetLocked();
                 if (disposed || !IsInteractive || (!renderer.FooterDrawn && !hasFooterTarget)) {
@@ -723,6 +728,9 @@ namespace UnifierTSL.Terminal.Shell
                 }
 
                 DrawFooter();
+            }
+            finally {
+                Monitor.Exit(sync);
             }
         }
 

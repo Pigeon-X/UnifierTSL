@@ -39,7 +39,10 @@ namespace UnifierTSL
             }
         }
 
-        private static void InitializeCore() {
+        internal static void PrepareTerrariaSavePath() {
+            if (!string.IsNullOrWhiteSpace(Terraria.Program.SavePath)) {
+                return;
+            }
             var savePath = Platform.Get<IPathService>()?.GetStoragePath("Terraria");
             if (string.IsNullOrWhiteSpace(savePath)) {
                 savePath = Path.Combine(Path.GetTempPath(), "Terraria"); // for test
@@ -47,9 +50,13 @@ namespace UnifierTSL
 
             Directory.CreateDirectory(savePath);
             Terraria.Program.SavePath = savePath;
+        }
+
+        private static void InitializeCore() {
+            PrepareTerrariaSavePath();
             Terraria.Main.SkipAssemblyLoad = true;
             Terraria.Main.rand ??= new((int)DateTime.Now.Ticks);
-            GlobalInitializer.Initialize();
+            GlobalInitializer.Initialize(new RootContext("UnifierTSL"));
             EnglishLanguage.Load();
             SynchronizedGuard.Load();
             UnifiedNetworkPatcher.Load();

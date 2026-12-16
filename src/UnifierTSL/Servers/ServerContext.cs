@@ -14,6 +14,12 @@ namespace UnifierTSL.Servers
     {
         public readonly Guid UniqueId = Guid.NewGuid();
         public readonly IWorldDataProvider worldDataProvider;
+
+        /// <summary>
+        /// 世界池复用（PocketWorld）通过 <see cref="SwitchWorld"/> 把它换成另一个世界的数据源。
+        /// 保留原字段是为了不破坏既有读取方（其它插件/内部代码都按字段读）。
+        /// </summary>
+        public IWorldDataProvider WorldDataProvider { get; private set; } = null!;
         public readonly ClientPacketReceiver PacketReceiver;
         public readonly ServerPerformance Performance;
         public readonly RoleLogger Log;
@@ -33,9 +39,74 @@ namespace UnifierTSL.Servers
         }
 
         internal static void Initialize() {
+            StaticLeakTargeted.LogSelfCheck();
+            ApplySavePathOverride();
             On.Terraria.NetplaySystemContext.StartServer += StartServer;
             On.Terraria.Main.YouCanSleepNow += CloseServer;
             On.UnifiedServerProcess.RootContext.ctor += OnCreateInstance;
+        }
+
+        /// <summary>
+        /// 默认存档目录（Documents\My Games\Terraria）在某些环境下不可写，而 Terraria 在创建
+        /// 世界元数据时会写 favorites.json，写失败会直接终止进程。所以启动时先探测一次：
+        /// 不可写就整体换到程序目录下的 Saves（并把已有 .wld 复制过去）。
+        /// 显式指定 UTSL_SAVE_PATH 时只使用该目录，避免将本机玩家地图导入服务器。
+        /// </summary>
+        private static void ApplySavePathOverride()
+        {
+            try
+            {
+                System.Reflection.FieldInfo? F(string n) => typeof(Terraria.Main).GetField(n,
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+
+                string def = Terraria.Main.SavePath;
+                string? forced = Environment.GetEnvironmentVariable("UTSL_SAVE_PATH");
+                string? target = !string.IsNullOrWhiteSpace(forced) ? forced : null;
+
+                if (target is null)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(def);
+                        string probe = Path.Combine(def, "_write_probe.tmp");
+                        File.WriteAllText(probe, "x");
+                        File.Delete(probe);
+                        return;                       // 默认可写 -> 什么都不做
+                    }
+                    catch
+                    {
+                        target = Path.Combine(AppContext.BaseDirectory, "Saves");
+                    }
+                }
+
+                string oldWorlds = Terraria.Main.WorldPath;
+                Directory.CreateDirectory(target);
+                string newWorlds = Path.Combine(target, "Worlds");
+                Directory.CreateDirectory(newWorlds);
+                F("SavePath")?.SetValue(null, target);
+                F("WorldPath")?.SetValue(null, newWorlds);
+                F("PlayerPath")?.SetValue(null, Path.Combine(target, "Players"));
+
+                int copied = 0;
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(forced) && Directory.Exists(oldWorlds))
+                    {
+                        foreach (string f in Directory.GetFiles(oldWorlds, "*.wld"))
+                        {
+                            string dst = Path.Combine(newWorlds, Path.GetFileName(f));
+                            if (!File.Exists(dst)) { File.Copy(f, dst); copied++; }
+                        }
+                    }
+                }
+                catch { }
+
+                System.Console.WriteLine($"[SavePath] 使用 '{target}'（复制 {copied} 个世界文件）");
+            }
+            catch (Exception ex)
+            {
+                System.Console.WriteLine("[SavePath] override failed: " + ex.Message);
+            }
         }
 
         private static void CloseServer(On.Terraria.Main.orig_YouCanSleepNow orig, Main self, RootContext root) {
@@ -55,9 +126,32 @@ namespace UnifierTSL.Servers
             orig(self, name);
         }
 
-        protected virtual ServerSurfaceConsole CreateSurfaceConsole() => new CliServerSurfaceConsole(this);
+        /// <summary>世界控制台模式：PerWorld=每个世界一个窗口（默认）；Headless=不开窗口。</summary>
+        public enum ConsoleMode { PerWorld, Headless }
+
+        /// <summary>新建世界的默认控制台模式。可用环境变量 UTSL_CONSOLE_MODE=headless 覆盖 ——
+        /// 小内存机器多开副本世界时必须，否则每个世界都会额外拉起一个 ConsoleClient 进程。</summary>
+        public static ConsoleMode DefaultConsoleMode { get; set; } =
+            string.Equals(Environment.GetEnvironmentVariable("UTSL_CONSOLE_MODE"), "headless", StringComparison.OrdinalIgnoreCase)
+                ? ConsoleMode.Headless : ConsoleMode.PerWorld;
+
+        protected virtual ServerSurfaceConsole CreateSurfaceConsole()
+            => DefaultConsoleMode == ConsoleMode.Headless
+                ? new UnifierTSL.Surface.Hosting.Server.HeadlessServerSurfaceConsole(this)
+                : new CliServerSurfaceConsole(this);
+
+        /// <summary>是否需要为该世界启动控制台输入线程（由控制台是否支持交互输入决定）。</summary>
+        public virtual bool SupportsConsoleInput => Console.CanReadInput;
+
+        /// <summary>
+        /// 世界加载会往那个全局静态表追加约 117 个组件（含持有本世界图格数据的组件），
+        /// 关世界时用"当前条目数 - 基线"就能精确圈出【本世界追加的那一批】并整批摘掉。
+        /// -1 表示未取到（不影响其它逻辑）。
+        /// </summary>
+        public int SnapshotBaseline { get; private set; } = -1;
 
         public ServerContext(string serverName, IWorldDataProvider worldData, Logger? overrideLogCore = null) : base(serverName) {
+            try { SnapshotBaseline = StaticLeakTargeted.CurrentGameplayComponentCount(); } catch { SnapshotBaseline = -1; }
             Dispatcher = CreateDispatcher();
             Console = CreateSurfaceConsole();
             PacketReceiver = new ClientPacketReceiver(this);
@@ -68,6 +162,7 @@ namespace UnifierTSL.Servers
             Log.AddMetadataInjector(injector: this);
 
             worldDataProvider = worldData;
+            WorldDataProvider = worldData;
             worldData.ApplyMetadata(this);
 
             Main.maxNetPlayers = byte.MaxValue;
@@ -105,11 +200,25 @@ namespace UnifierTSL.Servers
         public virtual Task Close() {
             Netplay.Disconnect = true;
             Task task = Task.Run(() => {
-                if (RunningThread != null && RunningThread.IsAlive) {
-                    RunningThread.Join();
+                try {
+                    if (RunningThread != null && RunningThread.IsAlive) {
+                        RunningThread.Join();
+                    }
                 }
-                RunningThread = null;
-                Dispose();
+                catch (Exception ex) {
+                    Log.Warning(
+                        category: "Lifecycle",
+                        message: GetString("Exception while waiting for the server update thread to stop; continuing with disposal."),
+                        ex: ex);
+                }
+                finally {
+                    RunningThread = null;
+                    //   旧实现把 Dispose() 放在 Join() 之后且没有 try/finally ——
+                    //   线程从未启动、或 Join 抛异常时 Dispose 永不执行，
+                    //   ServerDispatcher 注册在静态事件表上的 preUpdateHandler 就永远留着，
+                    //   把整个 ServerContext 钉死在内存里（实测：Close+RemoveServer+强制 GC 后弱引用仍存活 ✗）。
+                    Dispose();
+                }
             });
             return task;
         }
@@ -120,18 +229,71 @@ namespace UnifierTSL.Servers
             entry.SetMetadata("ServerContext", Name);
         }
 
-        private bool disposedValue;
+        private int disposedValue;
         protected virtual void Dispose(bool disposing) {
+            //   旧实现把 Dispatcher.Dispose()/Console.Dispose() 放在幂等检查【之外】，
+            //   重复调用会重复释放；而任何一步抛异常又会中断后面的释放
+            //   （Dispatcher.Dispose 里正是"反注册静态事件处理器"那一步，漏掉就把对象钉死）。
+            if (Interlocked.Exchange(ref disposedValue, 1) != 0) {
+                return;
+            }
+
             Netplay.Disconnect = true;
-            Dispatcher.Dispose();
-            Console.Dispose();
-            if (!disposedValue) {
-                if (disposing) {
+
+            try {
+                Dispatcher.Dispose();
+            }
+            catch (Exception ex) {
+                Log.Warning(category: "Lifecycle", message: GetString("Failed to dispose the server dispatcher."), ex: ex);
+            }
+
+            try {
+                Console.Dispose();
+            }
+            catch (Exception ex) {
+                Log.Warning(category: "Lifecycle", message: GetString("Failed to dispose the server console surface."), ex: ex);
+            }
+
+            if (disposing) {
+                try {
                     DisposeExtension();
                 }
-
-                disposedValue = true;
+                catch (Exception ex) {
+                    Log.Warning(category: "Lifecycle", message: GetString("Failed to dispose server extensions."), ex: ex);
+                }
             }
+
+            //   只做 Dispatcher/Console 的释放是不够的 —— 实测（2.5GB 堆转储 gcroot）还有一个静态持有者：
+            //     UnifiedServerCoordinator.servers (static ImmutableArray<ServerContext>)
+            //   它由【调用方】负责 RemoveServer，但关世界时经常被漏掉 → 整个 ServerContext 被钉死 ✗
+            try {
+                UnifiedServerCoordinator.RemoveServer(this);
+            }
+            catch (Exception ex) {
+                Log.Warning(category: "Lifecycle", message: GetString("Failed to remove the server from the coordinator."), ex: ex);
+            }
+
+            //   A. ConditionalDialogue._registry（PartyGirl 的 FreeCakeDialogue 闭包）
+            //   C. Testing.StateSnapshot 静态定义表（各 SystemContext 的字段闭包）
+            //   实测：不做这一步，世界跑起来后即使线程退出 + RemoveServer + 反注册事件，对象仍回收不掉 ✗
+            //   组件的闭包会挂住整个世界的上下文，遍历一遍等于遍历整个对象图，
+            //   实测导致 Close() 超过 60 秒仍未返回、内存暴涨 450~760MB ✗
+            //   结论：静态注册表（StateSnapshot / ConditionalDialogue）**暂不修**，
+            //   改由"世界池复用、绝不销毁 context"来把内存限制成【固定开销】。
+            //   若将来要修：必须改成"只沿已知的短链定向检查"（不许做通用深遍历），并单独实测。
+            //   可用环境变量 UTSL_TARGETED_TEARDOWN=1 为单次运行开启（便于实测）。
+            bool targeted = StaticLeakTargeted.Enabled
+                || string.Equals(Environment.GetEnvironmentVariable("UTSL_TARGETED_TEARDOWN"), "1", StringComparison.Ordinal);
+            if (targeted) {
+                try {
+                    int n2 = StaticLeakTargeted.Detach(this);
+                    Log.Info(category: "Lifecycle", message: "Targeted detach removed=" + n2 + " | " + StaticLeakTargeted.TakeDiagnostics());
+                }
+                catch (Exception ex) {
+                    Log.Warning(category: "Lifecycle", message: "Targeted detach failed.", ex: ex);
+                }
+            }
+
         }
 
         // ~ServerContext()

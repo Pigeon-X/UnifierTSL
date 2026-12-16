@@ -108,7 +108,7 @@ namespace UnifierTSL.Events.Handlers
         private void OnChat(ref ReceivePacketEvent<NetTextModule> args) {
             var data = args.Packet.TextC2S!;
             var msg = new ChatMessage(data.Text, new ChatCommandId(data.Command));
-            ChatManager.Commands.ProcessIncomingMessage(args.LocalReceiver.Server, msg, args.Who);
+            args.LocalReceiver.Server.ChatManager.Commands.ProcessIncomingMessage(args.LocalReceiver.Server, msg, args.Who);
             args.StopPropagation = true;
             args.HandleMode = PacketHandleMode.Cancel;
         }
@@ -132,7 +132,7 @@ namespace UnifierTSL.Events.Handlers
             // Terraria now has chat commands on the client side.
             // These commands remove the commands prefix (e.g. /me /playing) and send the command id instead
             // In order for us to keep legacy code we must reverse this and get the prefix using the command id
-            foreach (KeyValuePair<LocalizedText, Terraria.Chat.ChatCommandId> item in Terraria.UI.Chat.ChatManager.Commands._localizedCommands) {
+            foreach (KeyValuePair<LocalizedText, Terraria.Chat.ChatCommandId> item in root.ChatManager.Commands._localizedCommands) {
                 if (item.Value._name == message.CommandId._name) {
                     if (!string.IsNullOrEmpty(text)) {
                         text = EnglishLanguage.GetCommandPrefixByName(item.Value._name) + ' ' + text;

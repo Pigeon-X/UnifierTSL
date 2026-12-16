@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework;
+﻿using Microsoft.Xna.Framework;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
@@ -21,6 +21,7 @@ namespace UnifierTSL.Performance
                 IL.Terraria.Main.mfwh_DedServ += ILDetour_Main_DedServ;
 
                 On.Terraria.Testing.DetailedFPSSystemContext.StartNextFrame += Detour_DetailedFPSSystemContext_StartNextFrame;
+                On.Terraria.MainSystemContext.startDedInputCallBack += Detour_StartDedInputCallBack;
                 IL.OTAPI.HooksSystemContext.NetMessageSystemContext.InvokeSendBytes += ILDetour_NetMessageSystemContext_InvokeSendBytes;
 
                 IL.Terraria.Net.NetManager.mfwh_Broadcast_NetPacket_BroadcastCondition_int += ILDetour_NetManager_SendData;
@@ -43,6 +44,20 @@ namespace UnifierTSL.Performance
                 cursor.Emit(OpCodes.Ldarg_1); // root (RootContext)
                 cursor.Emit(OpCodes.Call, il.Import(typeof(Initializer).GetMethod(nameof(DedServLoop), BF_NonPub_Static) ?? throw new InvalidOperationException()));
             }
+            /// <summary>
+            /// 不拦的后果（实测）：该线程会永久阻塞或无限空转，既钉住 context（无法回收），
+            /// 又在空转时吃满一个 CPU 核心。
+            /// </summary>
+            private static void Detour_StartDedInputCallBack(On.Terraria.MainSystemContext.orig_startDedInputCallBack orig, Terraria.MainSystemContext self) {
+                try {
+                    if (self.root.ToServer() is { } server && !server.SupportsConsoleInput) {
+                        return;   // 线程立刻结束：不阻塞、不空转、不占栈
+                    }
+                }
+                catch { }
+                orig(self);
+            }
+
             private static void DedServLoop(Main mainInstance, RootContext root) {
                 var server = root.ToServer();
                 var Main = server.Main;
@@ -92,10 +107,25 @@ namespace UnifierTSL.Performance
 
                         bool anyConnections = server.hasRoutedConnections;
 
+                        //   没有这一步：无玩家被路由的世界既不 tick（下面 anyConnections 分支不执行），
+                        //   也不发 Game.PreUpdate，于是 Dispatcher.Post/InvokeAsync 的委托永不执行、
+                        //   ServerContext.SwitchWorld（要求世界线程）永远没机会跑 ✗
+                        //   代价：空闲时每帧只做一次空队列检查 + 每 5 帧一次 10ms 睡眠（可忽略）。
+                        if (!anyConnections) {
+                            try {
+                                server.Dispatcher.DrainIdleQueue();
+                            }
+                            catch { /* 空闲保活绝不能让主循环挂掉 */ }
+                        }
+
                         // Only bother running game logic if somebody's actually connected
                         if (anyConnections) {
                             DetailedFPS.StartNextFrame();
                             try {
+                                // The first client still needs world data before it counts as fully connected.
+                                if (!Netplay.HasFullyConnectedClients) {
+                                    Netplay.UpdateServerInMainThread();
+                                }
                                 mainInstance.Update(server, new GameTime()); // Run one full logic tick
                             }
                             catch (Exception ex) {
@@ -144,7 +174,7 @@ namespace UnifierTSL.Performance
             private static void ILDetour_NetManager_SendData(MonoMod.Cil.ILContext il) {
                 var call = il.Instrs.First(i => i.Operand is MethodReference { Name: nameof(NetManager.SendData) });
                 if (call.Previous.Previous.Previous.OpCode.Code is not Code.Ldelem_Ref ||
-                    call.Previous.Previous.Operand is not FieldReference { Name: nameof(Terraria.RemoteClient.Socket) }) {
+                    call.Previous.Previous.Operand is not MethodReference { Name: "get_Socket", DeclaringType.FullName: "Terraria.RemoteClient" }) {
                     throw new InvalidOperationException();
                 }
 
@@ -171,8 +201,8 @@ namespace UnifierTSL.Performance
                 call.Operand = il.Import(typeof(Initializer).GetMethod(nameof(AsyncSend), BF_NonPub_Static) ?? throw new InvalidOperationException());
             }
 
-            static void AsyncSend(ISocket socket, byte[] data, int offset, int size, SocketSendCallback callback, object state, int clientId) {
-                socket.AsyncSend(data, offset, size, callback, state);
+            static void AsyncSend(ISocket socket, RootContext root, byte[] data, int offset, int size, SocketSendCallback callback, object state, int clientId) {
+                socket.AsyncSend(root, data, offset, size, callback, state);
                 UnifiedServerCoordinator.clientSenders[clientId].CountSentBytes((uint)size);
             }
 

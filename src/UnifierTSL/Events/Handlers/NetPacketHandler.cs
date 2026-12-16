@@ -151,7 +151,7 @@ namespace UnifierTSL.Events.Handlers
             }
             ReceivePacketEvent<TPacket> args = new(in info);
             void* ptr = Unsafe.Add<byte>(args.rawDataBegin, contentOffset);
-            args.Packet.ReadContent(ref ptr, args.rawDataEnd);
+            args.Packet.ReadContent(ref ptr);
             if (ProcessPacketAndTryEndEvent(boxedHandlers, ref args) is PacketHandleMode.Overwrite) {
                 args.LocalReceiver.AsReceiveFromSender_FixedPkt(args.ReceiveFrom, args.Packet);
                 args.PacketProcessed?.Invoke(args, PacketHandleMode.Overwrite);
@@ -166,7 +166,7 @@ namespace UnifierTSL.Events.Handlers
             ReceivePacketEvent<TPacket> args = new(in info);
             void* ptr = Unsafe.Add<byte>(args.rawDataBegin, contentOffset);
             args.Packet.IsServerSide = true;
-            args.Packet.ReadContent(ref ptr, args.rawDataEnd);
+            args.Packet.ReadContent(ref ptr);
             if (ProcessPacketAndTryEndEvent(boxedHandlers, ref args) is PacketHandleMode.Overwrite) {
                 args.LocalReceiver.AsReceiveFromSender_FixedPkt_S(args.ReceiveFrom, args.Packet);
                 args.PacketProcessed?.Invoke(args, PacketHandleMode.Overwrite);
@@ -180,7 +180,7 @@ namespace UnifierTSL.Events.Handlers
             }
             ReceivePacketEvent<TPacket> args = new(in info);
             void* ptr = Unsafe.Add<byte>(args.rawDataBegin, contentOffset);
-            args.Packet.ReadContent(ref ptr, args.rawDataEnd);
+            args.Packet.ReadContent(ref ptr);
             if (ProcessPacketAndTryEndEvent(boxedHandlers, ref args) is PacketHandleMode.Overwrite) {
                 args.LocalReceiver.AsReceiveFromSender_DynamicPkt(args.ReceiveFrom, args.Packet);
                 args.PacketProcessed?.Invoke(args, PacketHandleMode.Overwrite);
@@ -195,7 +195,7 @@ namespace UnifierTSL.Events.Handlers
             ReceivePacketEvent<TPacket> args = new(in info);
             void* ptr = Unsafe.Add<byte>(args.rawDataBegin, contentOffset);
             args.Packet.IsServerSide = true;
-            args.Packet.ReadContent(ref ptr, args.rawDataEnd);
+            args.Packet.ReadContent(ref ptr);
             if (ProcessPacketAndTryEndEvent(boxedHandlers, ref args) is PacketHandleMode.Overwrite) {
                 args.LocalReceiver.AsReceiveFromSender_DynamicPkt_S(args.ReceiveFrom, args.Packet);
                 args.PacketProcessed?.Invoke(args, PacketHandleMode.Overwrite);
@@ -277,7 +277,7 @@ namespace UnifierTSL.Events.Handlers
                 case MessageID.PlayNote: ProcessPacket_F<PlayNote>(in info); return;
                 case MessageID.NPCHome: ProcessPacket_F<NPCHome>(in info); return;
                 case MessageID.SpawnBoss: ProcessPacket_F<SpawnBoss>(in info); return;
-                case MessageID.SyncDodge: ProcessPacket_F<Dodge>(in info); return;
+                case MessageID.Dodge: ProcessPacket_F<Dodge>(in info); return;
                 case MessageID.SpiritHeal: ProcessPacket_F<SpiritHeal>(in info); return;
                 case MessageID.BugCatching: ProcessPacket_F<BugCatching>(in info); return;
                 case MessageID.BugReleasing: ProcessPacket_F<BugReleasing>(in info); return;
@@ -294,7 +294,6 @@ namespace UnifierTSL.Events.Handlers
                             case NetModuleType.NetPingModule: ProcessPacket_F<NetPingModule>(in info, contentOffset: 3); return;
                             case NetModuleType.NetAmbienceModule: ProcessPacket_F<NetAmbienceModule>(in info, contentOffset: 3); return;
                             case NetModuleType.NetBestiaryModule: ProcessPacket_F<NetBestiaryModule>(in info, contentOffset: 3); return;
-                            case NetModuleType.NetCreativeUnlocksModule: ProcessPacket_F<NetCreativeUnlocksModule>(in info, contentOffset: 3); return;
                             case NetModuleType.NetCreativePowersModule: ProcessPacket_D<NetCreativePowersModule>(in info, contentOffset: 3); return;
                             case NetModuleType.NetCreativeUnlocksPlayerReportModule: ProcessPacket_F<NetCreativeUnlocksPlayerReportModule>(in info, contentOffset: 3); return;
                             case NetModuleType.NetTeleportPylonModule: ProcessPacket_F<NetTeleportPylonModule>(in info, contentOffset: 3); return;
@@ -304,7 +303,7 @@ namespace UnifierTSL.Events.Handlers
                             case NetModuleType.NetCraftingRequestsModule: ProcessPacket_DS<NetCraftingRequestsModule>(in info, contentOffset: 3); return;
                             case NetModuleType.NetLeashedEntityModule: ProcessPacket_D<NetLeashedEntityModule>(in info, contentOffset: 3); return;
                             case NetModuleType.NetUnbreakableWallScanModule: ProcessPacket_F<NetUnbreakableWallScanModule>(in info, contentOffset: 3); return;
-                            default: return;
+                            default: OriginalProcess(in info); return;
                         }
                     }
                 case MessageID.QuickStackChests: ProcessPacket_DS<QuickStackChests>(in info); return;
@@ -312,7 +311,7 @@ namespace UnifierTSL.Events.Handlers
                 case MessageID.TileEntityPlacement: ProcessPacket_F<TileEntityPlacement>(in info); return;
                 case MessageID.ItemTweaker: ProcessPacket_F<ItemTweaker>(in info); return;
                 case MessageID.ItemFrameTryPlacing: ProcessPacket_F<ItemFrameTryPlacing>(in info); return;
-                case MessageID.SpawnInstancedItem: ProcessPacket_F<SpawnInstancedItem>(in info); return;
+                case MessageID.InstancedItem: ProcessPacket_F<InstancedItem>(in info); return;
                 case MessageID.SyncEmoteBubble: ProcessPacket_D<SyncEmoteBubble>(in info); return;
                 case MessageID.MurderSomeoneElsesProjectile: ProcessPacket_F<MurderSomeoneElsesProjectile>(in info); return;
                 case MessageID.TeleportPlayerThroughPortal: ProcessPacket_F<TeleportPlayerThroughPortal>(in info); return;
@@ -345,7 +344,6 @@ namespace UnifierTSL.Events.Handlers
                 case MessageID.SyncPlayerChestIndex: ProcessPacket_F<SyncPlayerChestIndex>(in info); return;
                 case MessageID.PlayerStealth: ProcessPacket_F<PlayerStealth>(in info); return;
                 case MessageID.SyncExtraValue: ProcessPacket_F<SyncExtraValue>(in info); return;
-                case MessageID.DevCommands: ProcessPacket_D<DevCommands>(in info); return;
                 case MessageID.GemLockToggle: ProcessPacket_F<GemLockToggle>(in info); return;
                 case MessageID.PoofOfSmoke: ProcessPacket_F<PoofOfSmoke>(in info); return;
                 case MessageID.SmartTextMessage: ProcessPacket_D<SmartTextMessage>(in info); return;
@@ -396,8 +394,7 @@ namespace UnifierTSL.Events.Handlers
                 case MessageID.RequestSection: ProcessPacket_F<RequestSection>(in info); return;
                 case MessageID.ItemPosition: ProcessPacket_F<ItemPosition>(in info); return;
                 case MessageID.HostToken: ProcessPacket_D<HostToken>(in info); return;
-                case MessageID.DamageNPCAck: ProcessPacket_F<DamageNPCAck>(in info); return;
-                default: return;
+                default: OriginalProcess(in info); return;
             }
         }
 

@@ -117,12 +117,11 @@ namespace UnifierTSL.Servers
                 NPC npc = Main.npc[i];
                 SyncNPC invalidation = new() {
                     NPCSlot = (byte)i,
-                    Generation = (byte)(npc.generation + (npc.active ? 1 : 0)),
+                    Offset = Vector2.Zero,
                     Target = ushort.MaxValue,
                     NPCType = 0,
                     ExtraData = [],
                 };
-                invalidation.Bit3[0] = true;
                 sender.SendDynamicPacket(in invalidation);
                 if (!npc.active) {
                     continue;
@@ -135,15 +134,17 @@ namespace UnifierTSL.Servers
             for (int i = 0; i < Terraria.Main.maxProjectiles; i++) {
                 Projectile projectile = Main.projectile[i];
                 if (projectile.active) {
-                    ProjectileKey invalidationKey = new(projectile.key.Spawner, projectile.key.Index, (projectile.key.Generation + 1) & 0x3FFF);
+                    short projectileSlot = (short)projectile.key.Index;
+                    byte playerSlot = (byte)projectile.key.Spawner;
                     SyncProjectile invalidation = new() {
-                        Key = invalidationKey,
                         Position = projectile.position,
                         Velocity = projectile.velocity,
                         ProjType = 0,
+                        ProjSlot = projectileSlot,
+                        PlayerSlot = playerSlot,
                     };
                     sender.SendFixedPacket(in invalidation);
-                    sender.SendFixedPacket(new KillProjectile(invalidationKey, new Vector2(float.NaN, float.NaN)));
+                    sender.SendFixedPacket(new KillProjectile(projectileSlot, playerSlot));
                     NetMessage.TrySendData(MessageID.SyncProjectile, whoAmI, -1, null, i);
                 }
             }
@@ -209,7 +210,7 @@ namespace UnifierTSL.Servers
             for (int i = 0; i < Terraria.Main.maxItems; i++) {
                 WorldItem item = Main.item[i];
                 if (item.active && item.playerIndexTheItemIsReservedFor == plr) {
-                    sender.SendFixedPacket(new ItemOwner((short)i, byte.MaxValue, 0, (byte)item.grabDelayPlayer, item.grabDelayTime, item.position));
+                    sender.SendFixedPacket(new ItemOwner((short)i, byte.MaxValue, item.position));
                 }
                 else if (!item.active && Main.timeItemSlotCannotBeReusedFor[i] > 0) {
                     sender.SendFixedPacket(new SyncItemDespawn((short)i));
@@ -238,7 +239,7 @@ namespace UnifierTSL.Servers
 
         #region Sync Player Join To Others
         public virtual void SyncPlayerJoinToOthers(int whoAmI) {
-            SyncCountsAsHostForGameplay(whoAmI, NetMessage.DoesPlayerSlotCountAsAHost(whoAmI));
+            SyncCountsAsHostForGameplay(whoAmI, Netplay.DoesPlayerSlotCountAsAHost(whoAmI));
             NetMessage.SyncOnePlayer(whoAmI, -1, whoAmI);
             NetMessage.greetPlayer(whoAmI);
         }

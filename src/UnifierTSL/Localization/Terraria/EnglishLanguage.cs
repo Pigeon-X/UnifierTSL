@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Text.RegularExpressions;
 using Terraria;
 using Terraria.Chat.Commands;
 using Terraria.ID;
@@ -20,7 +21,6 @@ namespace UnifierTSL.Localization.Terraria
             LanguageManager.Instance._localizedTexts[""] = LocalizedText.Empty;
             Language = new();
             Language.LoadFilesForCulture(GameCulture.FromCultureName(GameCulture.CultureName.English));
-            Language.ProcessCopyCommandsInTexts();
             BuildEnglishNames(out ItemNames, out NpcNames, out BuffNames, out PrefixNames);
 
             using FileStream stream = File.OpenRead(typeof(Main).Assembly.Location);
@@ -36,13 +36,13 @@ namespace UnifierTSL.Localization.Terraria
                     string commandKey = "ChatCommand." + value;
 
                     if (Language.Exists(commandKey)) {
-                        CommandID2EnglishText[value] = Language.GetTextValue(commandKey);
+                        CommandID2EnglishText[value] = Language.GetText(commandKey).EnglishValue;
                     }
                     else {
                         commandKey += "_";
-                        LocalizedText[] array = Language.FindAll((string key, LocalizedText text) => key.StartsWith(commandKey));
+                        LocalizedText[] array = Language.FindAll(new Regex("^" + Regex.Escape(commandKey)));
                         foreach (LocalizedText key2 in array) {
-                            if (CommandID2EnglishText.TryAdd(value, key2.Value)) {
+                            if (CommandID2EnglishText.TryAdd(value, key2.EnglishValue)) {
                                 break;
                             }
                         }
@@ -94,31 +94,17 @@ namespace UnifierTSL.Localization.Terraria
             out IReadOnlyDictionary<int, string> buffNames,
             out IReadOnlyDictionary<int, string> prefixNames) {
             GameCulture englishCulture = GameCulture.FromCultureName(GameCulture.CultureName.English);
-            GameCulture originalCulture = global::Terraria.Localization.Language.ActiveCulture;
-            bool restoreCulture = originalCulture != englishCulture;
-
-            try {
-                if (restoreCulture) {
-                    LanguageManager.Instance.SetLanguage(englishCulture);
-                }
-
-                itemNames = BuildItemNames();
-                npcNames = BuildNpcNames();
-                buffNames = BuildBuffNames();
-                prefixNames = BuildPrefixNames();
-            }
-            finally {
-                if (restoreCulture) {
-                    LanguageManager.Instance.SetLanguage(originalCulture);
-                }
-            }
+            itemNames = BuildItemNames();
+            npcNames = BuildNpcNames();
+            buffNames = BuildBuffNames();
+            prefixNames = BuildPrefixNames();
         }
 
         private static Dictionary<int, string> BuildItemNames() {
             Dictionary<int, string> itemNames = [];
 
             for (int i = 1; i < ItemID.Count; i++) {
-                string itemName = Lang.GetItemNameValue(i);
+                string itemName = Language.GetText($"ItemName.{i}").EnglishValue;
                 if (string.IsNullOrWhiteSpace(itemName)) {
                     continue;
                 }
@@ -133,7 +119,7 @@ namespace UnifierTSL.Localization.Terraria
             Dictionary<int, string> npcNames = [];
 
             for (int i = -17; i < NPCID.Count; i++) {
-                string npcName = Lang.GetNPCNameValue(i);
+                string npcName = Language.GetText($"NPCName.{i}").EnglishValue;
                 if (string.IsNullOrWhiteSpace(npcName)) {
                     continue;
                 }
@@ -148,7 +134,7 @@ namespace UnifierTSL.Localization.Terraria
             Dictionary<int, string> buffNames = [];
 
             for (int i = 1; i < BuffID.Count; i++) {
-                string buffName = Lang.GetBuffName(i);
+                string buffName = Language.GetText($"BuffName.{i}").EnglishValue;
                 if (string.IsNullOrWhiteSpace(buffName)) {
                     continue;
                 }
@@ -163,7 +149,7 @@ namespace UnifierTSL.Localization.Terraria
             Dictionary<int, string> prefixNames = [];
 
             for (int i = 1; i < PrefixID.Count; i++) {
-                string prefixName = Lang.prefix[i].Value?.Trim() ?? string.Empty;
+                string prefixName = Lang.prefix[i].EnglishValue?.Trim() ?? string.Empty;
                 if (prefixName.Length == 0) {
                     continue;
                 }

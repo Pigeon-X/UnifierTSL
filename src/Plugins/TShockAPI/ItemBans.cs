@@ -87,7 +87,7 @@ namespace TShockAPI
                     // No matter the player type, we do a check when a player is holding an item that's banned.
                     if (DataModel.ItemIsBanned(EnglishLanguage.GetItemNameById(player.TPlayer.inventory[player.TPlayer.selectedItem].type), player))
                     {
-                        string itemName = player.TPlayer.inventory[player.TPlayer.selectedItem].Name;
+                        string itemName = Lang.GetItemNameValue(player.TPlayer.inventory[player.TPlayer.selectedItem].type);
                         player.Disable(GetString($"holding banned item: {itemName}"), disableFlags);
                         SendCorrectiveMessage(player, itemName);
                     }
@@ -98,11 +98,11 @@ namespace TShockAPI
                     // Armor ban checks
                     for (int i = 0; i < player.TPlayer.armor.Length; i++)
                     {
-                        Item item = player.TPlayer.GetEffectiveArmor(server, i);
+                        Item item = player.TPlayer.GetEffectiveArmor(i, out _);
                         if (DataModel.ItemIsBanned(EnglishLanguage.GetItemNameById(item.type), player))
                         {
                             Taint(player);
-                            SendCorrectiveMessage(player, item.Name);
+                            SendCorrectiveMessage(player, Lang.GetItemNameValue(item.type));
                         }
                     }
 
@@ -113,7 +113,7 @@ namespace TShockAPI
                         if (DataModel.ItemIsBanned(EnglishLanguage.GetItemNameById(item.type), player))
                         {
                             Taint(player);
-                            SendCorrectiveMessage(player, item.Name);
+                            SendCorrectiveMessage(player, Lang.GetItemNameValue(item.type));
                         }
                     }
 
@@ -123,7 +123,7 @@ namespace TShockAPI
                         if (DataModel.ItemIsBanned(EnglishLanguage.GetItemNameById(item.type), player))
                         {
                             Taint(player);
-                            SendCorrectiveMessage(player, item.Name);
+                            SendCorrectiveMessage(player, Lang.GetItemNameValue(item.type));
                         }
                     }
 
@@ -133,7 +133,7 @@ namespace TShockAPI
                         if (DataModel.ItemIsBanned(EnglishLanguage.GetItemNameById(item.type), player))
                         {
                             Taint(player);
-                            SendCorrectiveMessage(player, item.Name);
+                            SendCorrectiveMessage(player, Lang.GetItemNameValue(item.type));
                         }
                     }
                 }
@@ -150,7 +150,7 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
             var disableFlags = player.GetCurrentSettings().DisableSecondUpdateLogs ? DisableFlags.WriteToConsole : DisableFlags.WriteToLogAndConsole;
 
-            string itemName = player.TPlayer.inventory[args.Packet.SelectedItem].Name;
+            string itemName = Lang.GetItemNameValue(player.TPlayer.inventory[args.Packet.SelectedItem].type);
 
             if (DataModel.ItemIsBanned(EnglishLanguage.GetItemNameById(player.TPlayer.inventory[args.Packet.SelectedItem].type), player)) {
                 player.TPlayer.controlUseItem = false;
@@ -176,7 +176,7 @@ namespace TShockAPI
 
 
             if (DataModel.ItemIsBanned(EnglishLanguage.GetItemNameById(item.type), player)) {
-                SendCorrectiveMessage(player, item.Name);
+                SendCorrectiveMessage(player, Lang.GetItemNameValue(item.type));
                 args.HandleMode = PacketHandleMode.Cancel;
                 args.StopPropagation = true;
                 return;

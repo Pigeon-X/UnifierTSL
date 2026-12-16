@@ -21,7 +21,7 @@ namespace TShockAPI.Commanding.V2
                     server.Netplay.SaveOnServerExit = false;
                 }
 
-                Utils.StopServer(server, true, reason);
+                Utils.StopServer(server, saveOnServerExit, reason);
                 completed++;
             }
             return CommandOutcome.Empty;
@@ -97,8 +97,9 @@ namespace TShockAPI.Commanding.V2
         [CommandAction(Summary = nameof(ExecuteSummary))]
         [IgnoreTrailingArguments]
         [TShockCommand(nameof(Permissions.cfgreload))]
-        public static CommandOutcome Execute() {
+        public static CommandOutcome Execute([FromAmbientContext] TSExecutionContext context) {
             Utils.Reload();
+            TShockAPI.Hooks.GeneralHooks.OnReloadEvent(context.Executor.Player);
             return CommandOutcome.Success(GetString("Configuration, permissions, and regions reload complete. Some changes may require a server restart."));
         }
     }

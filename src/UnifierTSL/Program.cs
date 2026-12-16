@@ -10,8 +10,10 @@ namespace UnifierTSL
         private static void Main(string[] args) {
             LauncherSurfaceConsole.Initialize(new TerminalLauncherSurfaceHost());
             Initializer.InitializeResolver();
+            Initializer.PrepareTerrariaSavePath();
             UnifierApi.HandleCommandLinePreRun(args);
             UnifierApi.PrepareRuntime(args);
+            ManagedWorldConsole.Start();
             Run();
         }
 

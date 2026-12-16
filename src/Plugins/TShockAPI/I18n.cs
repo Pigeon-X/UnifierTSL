@@ -78,7 +78,7 @@ namespace TShockAPI
                         gc => gc.CultureInfo);
 
                     if (legacyCulture != null) {
-                        LanguageManager.Instance.SetLanguage(legacyCulture);
+                        LanguageManager.Instance.SetLanguage(UnifiedServerCoordinator.PendingRoot, legacyCulture);
                         currentThreadUICultureField?.SetValue(null, null);
                     }
                 }

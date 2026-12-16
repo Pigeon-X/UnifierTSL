@@ -485,11 +485,10 @@ namespace TShockAPI
                     if (inventory[i] != null && inventory[i].type != 0) {
                         item.netDefaults(server,inventory[i].type);
                         item.Prefix(server,inventory[i].prefix);
-                        item.AffixName();
                         if (inventory[i].stack > item.maxStack || inventory[i].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove item {0} ({1}) and then rejoin.", item.Name, inventory[i].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove item {0} ({1}) and then rejoin.", item.AffixName(), inventory[i].stack));
                             }
                         }
                     }
@@ -501,11 +500,10 @@ namespace TShockAPI
                     if (armor[index] != null && armor[index].type != 0) {
                         item.netDefaults(server,armor[index].type);
                         item.Prefix(server,armor[index].prefix);
-                        item.AffixName();
                         if (armor[index].stack > item.maxStack || armor[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove armor {0} ({1}) and then rejoin.", item.Name, armor[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove armor {0} ({1}) and then rejoin.", item.AffixName(), armor[index].stack));
                             }
                         }
                     }
@@ -517,11 +515,10 @@ namespace TShockAPI
                     if (dye[index] != null && dye[index].type != 0) {
                         item.netDefaults(server,dye[index].type);
                         item.Prefix(server,dye[index].prefix);
-                        item.AffixName();
                         if (dye[index].stack > item.maxStack || dye[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove dye {0} ({1}) and then rejoin.", item.Name, dye[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove dye {0} ({1}) and then rejoin.", item.AffixName(), dye[index].stack));
                             }
                         }
                     }
@@ -533,11 +530,10 @@ namespace TShockAPI
                     if (miscEquips[index] != null && miscEquips[index].type != 0) {
                         item.netDefaults(server,miscEquips[index].type);
                         item.Prefix(server,miscEquips[index].prefix);
-                        item.AffixName();
                         if (miscEquips[index].stack > item.maxStack || miscEquips[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove item {0} ({1}) and then rejoin.", item.Name, miscEquips[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove item {0} ({1}) and then rejoin.", item.AffixName(), miscEquips[index].stack));
                             }
                         }
                     }
@@ -549,11 +545,10 @@ namespace TShockAPI
                     if (miscDyes[index] != null && miscDyes[index].type != 0) {
                         item.netDefaults(server,miscDyes[index].type);
                         item.Prefix(server,miscDyes[index].prefix);
-                        item.AffixName();
                         if (miscDyes[index].stack > item.maxStack || miscDyes[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove item dye {0} ({1}) and then rejoin.", item.Name, miscDyes[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove item dye {0} ({1}) and then rejoin.", item.AffixName(), miscDyes[index].stack));
                             }
                         }
                     }
@@ -565,12 +560,10 @@ namespace TShockAPI
                     if (piggy[index] != null && piggy[index].type != 0) {
                         item.netDefaults(server,piggy[index].type);
                         item.Prefix(server,piggy[index].prefix);
-                        item.AffixName();
-
                         if (piggy[index].stack > item.maxStack || piggy[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove piggy-bank item {0} ({1}) and then rejoin.", item.Name, piggy[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove piggy-bank item {0} ({1}) and then rejoin.", item.AffixName(), piggy[index].stack));
                             }
                         }
                     }
@@ -582,12 +575,10 @@ namespace TShockAPI
                     if (safe[index] != null && safe[index].type != 0) {
                         item.netDefaults(server,safe[index].type);
                         item.Prefix(server,safe[index].prefix);
-                        item.AffixName();
-
                         if (safe[index].stack > item.maxStack || safe[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove safe item {0} ({1}) and then rejoin.", item.Name, safe[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove safe item {0} ({1}) and then rejoin.", item.AffixName(), safe[index].stack));
                             }
                         }
                     }
@@ -598,12 +589,10 @@ namespace TShockAPI
                     if (trash != null && trash.type != 0) {
                         item.netDefaults(server,trash.type);
                         item.Prefix(server,trash.prefix);
-                        item.AffixName();
-
                         if (trash.stack > item.maxStack) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove trash item {0} ({1}) and then rejoin.", item.Name, trash.stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove trash item {0} ({1}) and then rejoin.", item.AffixName(), trash.stack));
                             }
                         }
                     }
@@ -615,12 +604,10 @@ namespace TShockAPI
                     if (forge[index] != null && forge[index].type != 0) {
                         item.netDefaults(server,forge[index].type);
                         item.Prefix(server,forge[index].prefix);
-                        item.AffixName();
-
                         if (forge[index].stack > item.maxStack || forge[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Defender's Forge item {0} ({1}) and then rejoin.", item.Name, forge[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Defender's Forge item {0} ({1}) and then rejoin.", item.AffixName(), forge[index].stack));
                             }
                         }
                     }
@@ -632,12 +619,10 @@ namespace TShockAPI
                     if (voidVault[index] != null && voidVault[index].type != 0) {
                         item.netDefaults(server,voidVault[index].type);
                         item.Prefix(server,voidVault[index].prefix);
-                        item.AffixName();
-
                         if (voidVault[index].stack > item.maxStack || voidVault[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Void Vault item {0} ({1}) and then rejoin.", item.Name, voidVault[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Void Vault item {0} ({1}) and then rejoin.", item.AffixName(), voidVault[index].stack));
                             }
                         }
                     }
@@ -648,12 +633,10 @@ namespace TShockAPI
                     if (loadout1Armor[index] != null && loadout1Armor[index].type != 0) {
                         item.netDefaults(server,loadout1Armor[index].type);
                         item.Prefix(server,loadout1Armor[index].prefix);
-                        item.AffixName();
-
                         if (loadout1Armor[index].stack > item.maxStack || loadout1Armor[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 1 item {0} ({1}) and then rejoin.", item.Name, loadout1Armor[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 1 item {0} ({1}) and then rejoin.", item.AffixName(), loadout1Armor[index].stack));
                             }
                         }
                     }
@@ -664,12 +647,10 @@ namespace TShockAPI
                     if (loadout1Dye[index] != null && loadout1Dye[index].type != 0) {
                         item.netDefaults(server,loadout1Dye[index].type);
                         item.Prefix(server,loadout1Dye[index].prefix);
-                        item.AffixName();
-
                         if (loadout1Dye[index].stack > item.maxStack || loadout1Dye[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 1 item {0} ({1}) and then rejoin.", item.Name, loadout1Dye[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 1 item {0} ({1}) and then rejoin.", item.AffixName(), loadout1Dye[index].stack));
                             }
                         }
                     }
@@ -680,12 +661,10 @@ namespace TShockAPI
                     if (loadout2Armor[index] != null && loadout2Armor[index].type != 0) {
                         item.netDefaults(server,loadout2Armor[index].type);
                         item.Prefix(server,loadout2Armor[index].prefix);
-                        item.AffixName();
-
                         if (loadout2Armor[index].stack > item.maxStack || loadout2Armor[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 2 item {0} ({1}) and then rejoin.", item.Name, loadout2Armor[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 2 item {0} ({1}) and then rejoin.", item.AffixName(), loadout2Armor[index].stack));
                             }
                         }
                     }
@@ -696,12 +675,10 @@ namespace TShockAPI
                     if (loadout2Dye[index] != null && loadout2Dye[index].type != 0) {
                         item.netDefaults(server,loadout2Dye[index].type);
                         item.Prefix(server,loadout2Dye[index].prefix);
-                        item.AffixName();
-
                         if (loadout2Dye[index].stack > item.maxStack || loadout2Dye[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 2 item {0} ({1}) and then rejoin.", item.Name, loadout2Dye[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 2 item {0} ({1}) and then rejoin.", item.AffixName(), loadout2Dye[index].stack));
                             }
                         }
                     }
@@ -712,12 +689,10 @@ namespace TShockAPI
                     if (loadout3Armor[index] != null && loadout3Armor[index].type != 0) {
                         item.netDefaults(server,loadout3Armor[index].type);
                         item.Prefix(server,loadout3Armor[index].prefix);
-                        item.AffixName();
-
                         if (loadout3Armor[index].stack > item.maxStack || loadout3Armor[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 3 item {0} ({1}) and then rejoin.", item.Name, loadout3Armor[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 3 item {0} ({1}) and then rejoin.", item.AffixName(), loadout3Armor[index].stack));
                             }
                         }
                     }
@@ -728,12 +703,10 @@ namespace TShockAPI
                     if (loadout3Dye[index] != null && loadout3Dye[index].type != 0) {
                         item.netDefaults(server,loadout3Dye[index].type);
                         item.Prefix(server,loadout3Dye[index].prefix);
-                        item.AffixName();
-
                         if (loadout3Dye[index].stack > item.maxStack || loadout3Dye[index].stack < 0) {
                             check = true;
                             if (shouldWarnPlayer) {
-                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 3 item {0} ({1}) and then rejoin.", item.Name, loadout3Dye[index].stack));
+                                SendErrorMessage(GetString("Stack cheat detected. Remove Loadout 3 item {0} ({1}) and then rejoin.", item.AffixName(), loadout3Dye[index].stack));
                             }
                         }
                     }
@@ -980,7 +953,7 @@ namespace TShockAPI
         public bool ConnectionAlive {
             get {
                 return RealPlayer
-                       && (Client != null && Client.IsActive && !Client.PendingTermination);
+                       && (Client != null && Client.IsActive && Client.Status != RemoteClient.ConnStatus.PendingTermination);
             }
         }
 
@@ -1013,7 +986,7 @@ namespace TShockAPI
             get {
                 if (string.IsNullOrEmpty(CacheIP))
                     return
-                        CacheIP = RealPlayer ? (Client.Socket.IsConnected()
+                        CacheIP = RealPlayer ? (Client.Socket.IsConnected(GetCurrentServer())
                                 ? Utils.GetRealIP(Client.Socket.GetRemoteAddress().ToString()!)
                                 : "")
                             : "127.0.0.1";
@@ -1038,9 +1011,8 @@ namespace TShockAPI
         /// </summary>
         public IEnumerable<Item> Accessories {
             get {
-                var server = GetCurrentServer();
                 for (int i = 3; i < 10; i++)
-                    yield return TPlayer.GetEffectiveArmor(server, i);
+                    yield return TPlayer.GetEffectiveArmor(i, out _);
             }
         }
 
@@ -1262,7 +1234,7 @@ namespace TShockAPI
                 if (RealPlayer) {
                     for (int i = 0; i < 50; i++) //51 is trash can, 52-55 is coins, 56-59 is ammo
                     {
-                        if (TPlayer.inventory[i] == null || TPlayer.inventory[i].IsAir || TPlayer.inventory[i].Name == "") {
+                        if (TPlayer.inventory[i] == null || TPlayer.inventory[i].IsAir) {
                             flag = true;
                             break;
                         }
@@ -1550,7 +1522,7 @@ namespace TShockAPI
         /// </summary>
         /// <param name="key">The projectile's stable identity.</param>
         public void RemoveProjectile(ProjectileKey key) {
-            MsgSender.SendFixedPacket(new KillProjectile { Key = key, FinalPosition = new(float.NaN, float.NaN) });
+            MsgSender.SendFixedPacket(new KillProjectile((short)key.Index, (byte)key.Spawner));
         }
 
         /// <summary>Sends a tile square at a location with a given size.
@@ -1863,6 +1835,10 @@ namespace TShockAPI
         /// <param name="blue">The amount of blue color to factor in. Max: 255</param>
         public virtual void SendMessage(string msg, byte red, byte green, byte blue) {
             var server = GetCurrentServer();
+            // A client can disconnect or its slot can be reused while the MOTD is being read.
+            if (server is null || (Index >= 0 && Index < TShock.Players.Length && !ReferenceEquals(TShock.Players[Index], this))) {
+                return;
+            }
 
             if (msg.Contains('\n')) {
                 string[] msgs = msg.Split('\n');
@@ -1952,7 +1928,7 @@ namespace TShockAPI
         /// <param name="reason">The reason for causing damage to player.</param>
         public virtual void DamagePlayer(int damage, PlayerDeathReason reason) {
             var server = GetCurrentServer();
-            server.NetMessage.SendPlayerHurt(Index, reason, damage, (new Random()).Next(-1, 1), false, false, 0, -1, -1);
+            server.NetMessage.SendPlayerHurt(Index, reason, damage, (new Random()).Next(-1, 1), false, false, 0, true, -1, -1);
         }
 
         /// <summary>
@@ -2211,8 +2187,9 @@ namespace TShockAPI
             if (!RealPlayer || !ConnectionAlive)
                 return;
 
-            Client.Socket.AsyncSend(data, 0, data.Length, (state) => {
-                Client.ServerWriteCallBack(GetCurrentServer(), state);
+            var server = GetCurrentServer();
+            Client.Socket.AsyncSend(server, data, (state) => {
+                Client.ServerWriteCallBack(server, state);
             });
         }
 

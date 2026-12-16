@@ -182,7 +182,7 @@ namespace UnifierTSL
 
             static void SetLang(GameCulture culture) {
                 GameCulture.DefaultCulture = culture;
-                LanguageManager.Instance.SetLanguage(culture);
+                LanguageManager.Instance.SetLanguage(UnifiedServerCoordinator.PendingRoot, culture);
                 CultureInfo.CurrentCulture = culture.RedirectedCultureInfo();
                 CultureInfo.CurrentUICulture = culture.RedirectedCultureInfo();
             }

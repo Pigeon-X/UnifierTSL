@@ -2,6 +2,7 @@ using System.Buffers;
 using Terraria.Localization;
 using Terraria.Net.Sockets;
 using TrProtocol.NetPackets;
+using UnifiedServerProcess;
 using UnifierTSL.Performance;
 
 namespace UnifierTSL.Network
@@ -20,6 +21,12 @@ namespace UnifierTSL.Network
         }
         public abstract ISocket Socket { get; }
         public virtual void SentData() { }
+        protected RootContext? GetRootContext() {
+            if (clientId >= 0 && UnifiedServerCoordinator.GetClientCurrentlyServer(clientId) is { } routedServer) {
+                return routedServer;
+            }
+            return UnifiedServerCoordinator.PendingRoot;
+        }
 
         internal void CountSentBytes(uint size) {
             SentBytesCount += size;
@@ -36,19 +43,21 @@ namespace UnifierTSL.Network
 
         public sealed override void SendData(byte[] data, int index, int size) {
             ISocket sk = Socket;
-            if (!(sk?.IsConnected() ?? false)) {
+            RootContext? root = GetRootContext();
+            if (root is null || !(sk?.IsConnected(root) ?? false)) {
                 return;
             }
-            sk.AsyncSend(data, index, size, _ => { }, null);
+            sk.AsyncSend(root, data, index, size, _ => { }, null);
             CountSentBytes((uint)size);
         }
 
         public sealed override void SendData(byte[] data, int index, int size, SocketSendCallback callback, object? state = null) {
             ISocket sk = Socket;
-            if (!(sk?.IsConnected() ?? false)) {
+            RootContext? root = GetRootContext();
+            if (root is null || !(sk?.IsConnected(root) ?? false)) {
                 return;
             }
-            sk.AsyncSend(data, index, size, callback, state);
+            sk.AsyncSend(root, data, index, size, callback, state);
             CountSentBytes((uint)size);
         }
 
@@ -58,12 +67,13 @@ namespace UnifierTSL.Network
 
         protected sealed override void SendDataAndFreeBuffer(byte[] buffer, int index, int size) {
             ISocket sk = Socket;
-            if (!(sk?.IsConnected() ?? false)) {
+            RootContext? root = GetRootContext();
+            if (root is null || !(sk?.IsConnected(root) ?? false)) {
                 ArrayPool<byte>.Shared.Return(buffer);
                 return;
             }
             try {
-                sk.AsyncSendNoCopy(buffer, index, size, static state => {
+                sk.AsyncSendNoCopy(root, buffer, index, size, static state => {
                     ArrayPool<byte>.Shared.Return((byte[])state);
                 }, buffer);
             }
@@ -76,12 +86,13 @@ namespace UnifierTSL.Network
         private record FreeBufferState(byte[] Buffer, SocketSendCallback Callback, object? State);
         protected sealed override void SendDataAndFreeBuffer(byte[] buffer, int index, int size, SocketSendCallback callback, object? state = null) {
             ISocket sk = Socket;
-            if (!(sk?.IsConnected() ?? false)) {
+            RootContext? root = GetRootContext();
+            if (root is null || !(sk?.IsConnected(root) ?? false)) {
                 ArrayPool<byte>.Shared.Return(buffer);
                 return;
             }
             try {
-                sk.AsyncSendNoCopy(buffer, index, size, static boxedState => {
+                sk.AsyncSendNoCopy(root, buffer, index, size, static boxedState => {
                     FreeBufferState state = (FreeBufferState)boxedState;
                     ArrayPool<byte>.Shared.Return(state.Buffer);
                     state.Callback(state.State);
@@ -94,12 +105,13 @@ namespace UnifierTSL.Network
         }
         public virtual void Kick(NetworkText reason, bool bg = false) {
             ISocket sk = Socket;
-            if (sk is null) {
+            RootContext? root = GetRootContext();
+            if (sk is null || root is null) {
                 return;
             }
             SendDynamicPacket(new Kick(reason));
             if (bg) {
-                Console.WriteLine(Language.GetTextValue("CLI.ClientWasBooted", sk.GetRemoteAddress().ToString(), reason));
+                Console.WriteLine(Language.GetTextValue("CLI.ClientWasBooted", sk.GetRemoteAddress().ToString(), reason.ToString(root)));
             }
         }
     }

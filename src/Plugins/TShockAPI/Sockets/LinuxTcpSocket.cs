@@ -67,18 +67,18 @@ namespace TShockAPI.Sockets
 			this._remoteAddress = new TcpAddress(iPEndPoint.Address, iPEndPoint.Port);
 		}
 
-		void ISocket.Close()
+		void ISocket.Close(RootContext root)
 		{
 			this._remoteAddress = null;
 			this._connection.Close();
 		}
 
-		bool ISocket.IsConnected()
+		bool ISocket.IsConnected(RootContext root)
 		{
 			return this._connection != null && this._connection.Client != null && this._connection.Connected;
 		}
 
-		void ISocket.Connect(RemoteAddress address)
+		void ISocket.Connect(RootContext root, RemoteAddress address)
 		{
 			TcpAddress tcpAddress = (TcpAddress)address;
 			this._connection.Connect(tcpAddress.Address, tcpAddress.Port);
@@ -87,16 +87,16 @@ namespace TShockAPI.Sockets
 
 		private void ReadCallback(IAsyncResult result)
 		{
-			Tuple<SocketReceiveCallback, object> tuple = (Tuple<SocketReceiveCallback, object>)result.AsyncState!;
+			Tuple<RootContext, SocketReceiveCallback, object> tuple = (Tuple<RootContext, SocketReceiveCallback, object>)result.AsyncState!;
 
 			try
 			{
-				tuple.Item1(tuple.Item2, this._connection.GetStream().EndRead(result));
+				tuple.Item2(tuple.Item3, this._connection.GetStream().EndRead(result));
 			}
 			catch (InvalidOperationException)
 			{
 				// This is common behaviour during client disconnects
-				((ISocket)this).Close();
+				((ISocket)this).Close(tuple.Item1);
 			}
 			catch (Exception ex)
 			{
@@ -107,6 +107,7 @@ namespace TShockAPI.Sockets
 		private void SendCallback(IAsyncResult result)
 		{
 			object[] expr_0B = (object[])result.AsyncState!;
+			RootContext root = (RootContext)expr_0B[2];
 			LegacyNetBufferPool.ReturnBuffer((byte[])expr_0B[1]);
 			Tuple<SocketSendCallback, object> tuple = (Tuple<SocketSendCallback, object>)expr_0B[0];
 			try
@@ -116,26 +117,27 @@ namespace TShockAPI.Sockets
 			}
 			catch (Exception)
 			{
-				((ISocket)this).Close();
+				((ISocket)this).Close(root);
 			}
 		}
 
-		void ISocket.AsyncSend(byte[] data, int offset, int size, SocketSendCallback callback, object state)
+		void ISocket.AsyncSend(RootContext root, byte[] data, int offset, int size, SocketSendCallback callback, object state)
 		{
 			byte[] array = LegacyNetBufferPool.RequestBuffer(data, offset, size);
 			this._connection.GetStream().BeginWrite(array, 0, size, new AsyncCallback(this.SendCallback), new object[]
 			{
 				new Tuple<SocketSendCallback, object>(callback, state),
-				array
+				array,
+				root
 			});
 		}
 
-		void ISocket.AsyncReceive(byte[] data, int offset, int size, SocketReceiveCallback callback, object state)
+		void ISocket.AsyncReceive(RootContext root, byte[] data, int offset, int size, SocketReceiveCallback callback, object state)
 		{
-			this._connection.GetStream().BeginRead(data, offset, size, new AsyncCallback(this.ReadCallback), new Tuple<SocketReceiveCallback, object>(callback, state));
+			this._connection.GetStream().BeginRead(data, offset, size, new AsyncCallback(this.ReadCallback), new Tuple<RootContext, SocketReceiveCallback, object>(root, callback, state));
 		}
 
-		bool ISocket.IsDataAvailable()
+		bool ISocket.IsDataAvailable(RootContext root)
 		{
 			return this._connection.GetStream().DataAvailable;
 		}
@@ -155,22 +157,24 @@ namespace TShockAPI.Sockets
 			this._isListening = false;
 		}
 
-        public void AsyncSendNoCopy(byte[] data, int offset, int size, SocketSendCallback callback, object? state = null) {
+        public void AsyncSendNoCopy(RootContext root, byte[] data, int offset, int size, SocketSendCallback callback, object? state = null) {
             byte[] array = LegacyNetBufferPool.RequestBuffer(data, offset, size);
             this._connection.GetStream().BeginWrite(array, 0, size, new AsyncCallback(this.SendCallback), new object[]
             {
                 new Tuple<SocketSendCallback, object>(callback, state),
-                array
+                array,
+                root
             });
         }
 
-        public void AsyncSend(ReadOnlyMemory<byte> data, SocketSendCallback callback, object? state = null) {
+        public void AsyncSend(RootContext root, ReadOnlyMemory<byte> data, SocketSendCallback callback, object? state = null) {
             byte[] array = LegacyNetBufferPool.RequestBuffer(data.Length);
 			data.CopyTo(array);
             this._connection.GetStream().BeginWrite(array, 0, data.Length, new AsyncCallback(this.SendCallback), new object[]
             {
                 new Tuple<SocketSendCallback, object>(callback, state),
-                array
+                array,
+                root
             });
         }
     }

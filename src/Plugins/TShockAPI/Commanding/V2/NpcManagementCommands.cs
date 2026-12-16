@@ -133,7 +133,7 @@ namespace TShockAPI.Commanding.V2
             }
 
             if (npcs.Count > 1) {
-                return CommandOutcome.MultipleMatches(npcs.Select(static npc => $"{npc.FullName}({npc.type})"));
+                return CommandOutcome.MultipleMatches(npcs.Select(npc => $"{Lang.GetNPCNameValue(npc.netID)}({npc.type})"));
             }
 
             return ExecuteCore(context, npcs[0].netID);
@@ -195,7 +195,7 @@ namespace TShockAPI.Commanding.V2
 
             var server = context.Server!;
             var serverPlayer = NpcCommandHelpers.ResolveServerPlayer(server);
-            var requestedNpc = Utils.GetNPCById(npcId).FullName;
+            var requestedNpc = Lang.GetNPCNameValue(npcId);
 
             var renamedCount = 0;
             for (var i = 0; i < server.Main.npc.Length; i++) {
@@ -368,7 +368,7 @@ namespace TShockAPI.Commanding.V2
                 }
 
                 npc.SetDefaults(server, npcId);
-                NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, npc.FullName, amount, player.TileX, player.TileY);
+                NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, Lang.GetNPCNameValue(npc.netID), amount, player.TileX, player.TileY);
                 return name;
             }
 
@@ -378,7 +378,7 @@ namespace TShockAPI.Commanding.V2
                     NpcCommandHelpers.SetTime(server, dayTime: false, time: 0.0);
                     foreach (var npcId in AllBossNpcIds) {
                         npc.SetDefaults(server, npcId);
-                        NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, npc.FullName, amount, player.TileX, player.TileY);
+                        NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, Lang.GetNPCNameValue(npc.netID), amount, player.TileX, player.TileY);
                     }
 
                     spawnName = GetString("all bosses");
@@ -443,9 +443,9 @@ namespace TShockAPI.Commanding.V2
                 case "twins":
                     NpcCommandHelpers.SetTime(server, dayTime: false, time: 0.0);
                     npc.SetDefaults(server, 125);
-                    NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, npc.FullName, amount, player.TileX, player.TileY);
+                    NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, Lang.GetNPCNameValue(npc.netID), amount, player.TileX, player.TileY);
                     npc.SetDefaults(server, 126);
-                    NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, npc.FullName, amount, player.TileX, player.TileY);
+                    NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.type, Lang.GetNPCNameValue(npc.netID), amount, player.TileX, player.TileY);
                     spawnName = GetString("the Twins");
                     return null;
 
@@ -581,12 +581,13 @@ namespace TShockAPI.Commanding.V2
 
             var npc = Utils.GetNPCById(npcId);
             if (npc.type >= 1 && npc.type < NPCID.Count && npc.type != 113) {
-                NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.netID, npc.FullName, amount, player.TileX, player.TileY, 50, 20);
+                var npcName = Lang.GetNPCNameValue(npc.netID);
+                NpcCommandHelpers.SpawnNpc(server, serverPlayer, npc.netID, npcName, amount, player.TileX, player.TileY, 50, 20);
                 if (context.Silent) {
-                    return CommandOutcome.Success(GetPluralString("Spawned {0} {1} time.", "Spawned {0} {1} times.", amount, npc.FullName, amount));
+                    return CommandOutcome.Success(GetPluralString("Spawned {0} {1} time.", "Spawned {0} {1} times.", amount, npcName, amount));
                 }
 
-                serverPlayer.BCSuccessMessage(GetPluralString("{0} has spawned {1} {2} time.", "{0} has spawned {1} {2} times.", amount, context.Executor.Name, npc.FullName, amount));
+                serverPlayer.BCSuccessMessage(GetPluralString("{0} has spawned {1} {2} time.", "{0} has spawned {1} {2} times.", amount, context.Executor.Name, npcName, amount));
                 return CommandOutcome.Empty;
             }
 

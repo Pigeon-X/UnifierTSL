@@ -230,13 +230,15 @@ namespace TShockAPI.Commanding.V2
                 return CommandOutcome.Error(GetString("You cannot spawn banned items."));
             }
 
+            var itemName = Lang.GetItemNameValue(item.type);
+
             var builder = CommandOutcome.SuccessBuilder(GetPluralString(
                 "Gave {0} {1} {2}.",
                 "Gave {0} {1} {2}s.",
                 itemAmount,
                 target.Name,
                 itemAmount,
-                item.Name));
+                itemName));
             builder.AddPlayerSuccess(
                 target,
                 GetPluralString(
@@ -245,7 +247,7 @@ namespace TShockAPI.Commanding.V2
                     itemAmount,
                     executor.Name,
                     itemAmount,
-                    item.Name));
+                    itemName));
             return builder.Build();
         }
 

@@ -1,6 +1,7 @@
 using Terraria;
 using Terraria.Localization;
 using Terraria.Net.Sockets;
+using UnifiedServerProcess;
 
 namespace UnifierTSL.Network
 {
@@ -12,8 +13,9 @@ namespace UnifierTSL.Network
         public sealed override ISocket Socket => Client.Socket;
         public sealed override void Kick(NetworkText reason, bool bg = false) {
             var client = Client;
-            client.PendingTermination = true;
-            client.PendingTerminationApproved = true;
+            RootContext? root = GetRootContext();
+            client.RequestTermination(root is null ? string.Empty : reason.ToString(root));
+            client.ApproveTermination();
             base.Kick(reason, bg);
         }
     }

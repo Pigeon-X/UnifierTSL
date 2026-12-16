@@ -9,6 +9,7 @@ namespace UnifierTSL.Events.Handlers
 {
     public class NetplayEventBridge
     {
+        public readonly ReadonlyEventProvider<PreAuthPacketEvent> PreAuthPacket = new();
         public readonly ReadonlyEventNoCancelProvider<LeaveEvent> LeaveEvent = new();
         public readonly ReadonlyEventNoCancelProvider<SocketResetEvent> SocketResetEvent = new();
         public readonly ReadonlyEventProvider<Connect> ConnectEvent = new();
@@ -39,6 +40,14 @@ namespace UnifierTSL.Events.Handlers
         public int Who { get; } = plr;
         public readonly RemoteClient Socket = socket;
         public readonly ServerContext Server { get; init; } = server;
+    }
+    // The receive buffer is pinned only for the synchronous event callback.
+    public readonly unsafe struct PreAuthPacketEvent(int who, void* rawBegin, void* rawEnd) : IEventContent
+    {
+        public readonly int Who = who;
+        public readonly void* RawBegin = rawBegin;
+        public readonly void* RawEnd = rawEnd;
+        public ReadOnlySpan<byte> RawData => new(RawBegin, checked((int)((byte*)RawEnd - (byte*)RawBegin)));
     }
     public readonly struct Connect(RemoteClient client, string version) : IEventContent
     {

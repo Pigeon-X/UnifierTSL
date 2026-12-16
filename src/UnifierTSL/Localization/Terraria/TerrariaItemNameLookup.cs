@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Terraria;
 using Terraria.ID;
 
 namespace UnifierTSL.Localization.Terraria
@@ -65,8 +64,7 @@ namespace UnifierTSL.Localization.Terraria
             Dictionary<string, HashSet<int>> idsByName = new(StringComparer.OrdinalIgnoreCase);
 
             for (var i = 1; i < ItemID.Count; i++) {
-                AddItemName(i, Lang.GetItemNameValue(i), preferDisplayName: true);
-                AddItemName(i, EnglishLanguage.GetItemNameById(i), preferDisplayName: false);
+                AddItemName(i, EnglishLanguage.GetItemNameById(i), preferDisplayName: true);
             }
 
             return new ItemNameCatalog(

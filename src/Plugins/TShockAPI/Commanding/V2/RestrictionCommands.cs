@@ -1,3 +1,4 @@
+using Terraria;
 using Terraria.ID;
 using TShockAPI.Localization;
 using UnifierTSL.Commanding;
@@ -546,12 +547,9 @@ namespace TShockAPI.Commanding.V2
         }
 
         public static (string StorageName, string DisplayName) ResolveItemIdentity(int itemId) {
-            var item = Utils.GetItemById(itemId);
             var storageName = EnglishLanguage.GetItemNameById(itemId)
                 ?? throw new InvalidOperationException($"English item name is unavailable for item id {itemId}.");
-            var displayName = string.IsNullOrWhiteSpace(item.Name)
-                ? storageName
-                : item.Name;
+            var displayName = Lang.GetItemNameValue(itemId);
 
             return (storageName, displayName);
         }

@@ -265,7 +265,7 @@ namespace TShockAPI
             NetPacketHandler.Register<PlayerControls>(OnPlayerUpdate, HandlerPriority.High);
             NetPacketHandler.Register<TileChange>(OnTileEdit, HandlerPriority.High);
             NetPacketHandler.Register<SyncItem>(OnItemDrop, HandlerPriority.High);
-            NetPacketHandler.Register<SpawnInstancedItem>(OnItemDrop, HandlerPriority.High);
+            NetPacketHandler.Register<InstancedItem>(OnItemDrop, HandlerPriority.High);
             NetPacketHandler.Register<SyncProjectile>(OnNewProjectile, HandlerPriority.High);
             NetPacketHandler.Register<KillProjectile>(OnProjectileKill, HandlerPriority.High);
             NetPacketHandler.Register<SyncChestItem>(OnChestItemChange, HandlerPriority.High);
@@ -1057,7 +1057,7 @@ namespace TShockAPI
                             {
                                 server.Log.Debug(GetString(
                                     "Bouncer / OnTileEdit rejected {0} from placing non-herb tile {1} using {2}",
-                                    tsPlayer.Name, editData, selectedItem.Name));
+                                    tsPlayer.Name, editData, Lang.GetItemNameValue(selectedItem.type)));
                                 tsPlayer.SendTileSquareCentered(tileX, tileY, 4);
                                 args.HandleMode = PacketHandleMode.Cancel;
                                 args.StopPropagation = true;
@@ -1069,7 +1069,7 @@ namespace TShockAPI
                             {
                                 server.Log.Debug(GetString(
                                     "Bouncer / OnTileEdit rejected {0} from planting herb on invalid tile {1} using {2}",
-                                    tsPlayer.Name, containerTile.type, selectedItem.Name));
+                                    tsPlayer.Name, containerTile.type, Lang.GetItemNameValue(selectedItem.type)));
                                 tsPlayer.SendTileSquareCentered(tileX, tileY, 4);
                                 args.HandleMode = PacketHandleMode.Cancel;
                                 args.StopPropagation = true;
@@ -1372,18 +1372,15 @@ namespace TShockAPI
         internal void OnItemDrop(ref ReceivePacketEvent<SyncItem> args) {
             OnItemDrop(args.LocalReceiver.Server, args.GetTSPlayer(), args.Packet, ref args.HandleMode);
         }
-        internal void OnItemDrop(ref ReceivePacketEvent<SpawnInstancedItem> args) {
+        internal void OnItemDrop(ref ReceivePacketEvent<InstancedItem> args) {
             var pkt = new SyncItem {
                 ItemSlot = args.Packet.ItemSlot,
                 Position = args.Packet.Position,
                 Velocity = args.Packet.Velocity,
                 Stack = args.Packet.Stack,
                 Prefix = args.Packet.Prefix,
-                Flags = args.Packet.Flags,
+                Owner = args.Packet.Owner,
                 ItemType = args.Packet.ItemType,
-                Shimmered = args.Packet.Shimmered,
-                ShimmerTime = args.Packet.ShimmerTime,
-                EnemyGrabDelayTime = args.Packet.EnemyGrabDelayTime,
             };
             OnItemDrop(args.LocalReceiver.Server, args.GetTSPlayer(), pkt, ref args.HandleMode);
             if (args.HandleMode == PacketHandleMode.Cancel) {
@@ -1489,7 +1486,7 @@ namespace TShockAPI
             if ((server.Main.ServerSideCharacter) && (DateTime.Now.Ticks / TimeSpan.TicksPerMillisecond - tsPlayer.LoginMS < TShock.ServerSideCharacterConfig.Settings.LogonDiscardThreshold))
             {
                 //Player is probably trying to sneak items onto the server in their hands!!!
-                server.Log.Info(GetString("Player {0} tried to sneak {1} onto the server!", tsPlayer.Name, item.Name));
+                server.Log.Info(GetString("Player {0} tried to sneak {1} onto the server!", tsPlayer.Name, Lang.GetItemNameValue(item.type)));
                 server.Log.Debug(GetString("Bouncer / OnItemDrop rejected from sneaky from {0}", tsPlayer.Name));
                 tsPlayer.SendData(PacketTypes.SyncItemDespawn, "", id);
                 handleMode = PacketHandleMode.Cancel;
@@ -1524,19 +1521,22 @@ namespace TShockAPI
             var tsPlayer = args.GetTSPlayer();
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            ProjectileKey key = args.Packet.Key;
+            short projectileSlot = args.Packet.ProjSlot;
+            byte playerSlot = args.Packet.PlayerSlot;
             Vector2 pos = args.Packet.Position;
             Vector2 vel = args.Packet.Velocity;
             short damage = args.Packet.Damage;
             short type = args.Packet.ProjType;
             Span<float> ai = [args.Packet.AI1, args.Packet.AI2, args.Packet.AI3];
 
-            if (key.Spawner != tsPlayer.Index || key.Index >= Main.maxProjectiles)
+            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length)
             {
                 server.Log.Debug(GetString("Bouncer / OnNewProjectile rejected invalid projectile key from {0}", tsPlayer.Name));
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
             }
+
+            ProjectileKey key = new(server, playerSlot, projectileSlot, server.Main.projectile[projectileSlot].key.Generation);
 
             if (type < 0 || type >= ProjectileID.Count)
             {
@@ -1546,7 +1546,7 @@ namespace TShockAPI
                 return;
             }
 
-            bool isNewProjectile = !key.TryGet(server, out _);
+            bool isNewProjectile = !server.Main.projectile[projectileSlot].active;
 
             // Clients do send NaN values so we can't just kick them
             // See https://github.com/Pryaxis/TShock/issues/3076
@@ -1799,13 +1799,13 @@ namespace TShockAPI
             var tsPlayer = args.GetTSPlayer();
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            byte id = args.Packet.NPCSlot;
+            short id = args.Packet.NPCSlot;
             //byte direction = args.Packet.HitDirection;
             short damage = args.Packet.Damage;
             //float knockback = args.Packet.Knockback;
             //byte crit = (byte)(args.Packet.Crit ? 1 : 0);
 
-            if (id >= Main.maxNPCs)
+            if (id < 0 || id >= server.Main.npc.Length)
             {
                 server.Log.Debug(GetString("Bouncer / OnNPCStrike rejected invalid NPC slot from {0}", tsPlayer.Name));
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
@@ -1813,14 +1813,14 @@ namespace TShockAPI
             }
 
             NPC npc = server.Main.npc[id];
-            if (npc.generation != args.Packet.NPCGeneration)
+            if (!npc.active)
             {
+                args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
             }
 
             if (damage >= setting.MaxDamage && !tsPlayer.HasPermission(Permissions.ignoredamagecap))
             {
-                tsPlayer.MsgSender.SendFixedPacket(new DamageNPCAck());
                 if (setting.KickOnDamageThresholdBroken)
                 {
                     tsPlayer.Kick(GetString("NPC damage exceeded {0}.", setting.MaxDamage));
@@ -1839,7 +1839,6 @@ namespace TShockAPI
 
             if (tsPlayer.IsBeingDisabled())
             {
-                tsPlayer.MsgSender.SendFixedPacket(new DamageNPCAck());
                 server.Log.Debug(GetString("Bouncer / OnNPCStrike rejected from disabled from {0}", tsPlayer.Name));
                 tsPlayer.SendData(PacketTypes.NpcUpdate, "", id);
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
@@ -1849,7 +1848,6 @@ namespace TShockAPI
             if (setting.RangeChecks &&
                 !tsPlayer.IsInRange((int)(npc.position.X / 16f), (int)(npc.position.Y / 16f), 128))
             {
-                tsPlayer.MsgSender.SendFixedPacket(new DamageNPCAck());
                 server.Log.Debug(GetString("Bouncer / OnNPCStrike rejected from range checks from {0}", tsPlayer.Name));
                 tsPlayer.SendData(PacketTypes.NpcUpdate, "", id);
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
@@ -1858,7 +1856,6 @@ namespace TShockAPI
 
             if (tsPlayer.IsBouncerThrottled())
             {
-                tsPlayer.MsgSender.SendFixedPacket(new DamageNPCAck());
                 server.Log.Debug(GetString("Bouncer / OnNPCStrike rejected from bouncer throttle from {0}", tsPlayer.Name));
                 tsPlayer.SendData(PacketTypes.NpcUpdate, "", id);
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
@@ -1873,10 +1870,18 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
             var tsPlayer = args.GetTSPlayer();
 
-            ProjectileKey key = args.Packet.Key;
-            if (key.Spawner != tsPlayer.Index || key.Index >= Main.maxProjectiles)
+            short projectileSlot = args.Packet.ProjSlot;
+            byte playerSlot = args.Packet.PlayerSlot;
+            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length)
             {
                 server.Log.Debug(GetString("Bouncer / OnProjectileKill rejected invalid projectile key from {0}", tsPlayer.Name));
+                args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
+                return;
+            }
+
+            ProjectileKey key = server.Main.projectile[projectileSlot].key;
+            if (key.Spawner != playerSlot || key.Index != projectileSlot)
+            {
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
             }
@@ -2521,8 +2526,8 @@ namespace TShockAPI
 
                 if (detectedNPCBuffTimeCheat)
                 {
-                    server.Log.Debug(GetString("Bouncer / OnNPCAddBuff rejected abnormal buff ({0}, last for {4}) added to {1} ({2}) from {3}.", type, npc.TypeName, npc.netID, tsPlayer.Name, time));
-                    tsPlayer.Kick(GetString($"Added buff to {npc.TypeName} NPC abnormally."), true);
+                    server.Log.Debug(GetString("Bouncer / OnNPCAddBuff rejected abnormal buff ({0}, last for {4}) added to {1} ({2}) from {3}.", type, Lang.GetNPCNameValue(npc.type), npc.netID, tsPlayer.Name, time));
+                    tsPlayer.Kick(GetString($"Added buff to {Lang.GetNPCNameValue(npc.type)} NPC abnormally."), true);
                     args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 }
             }
@@ -3400,7 +3405,7 @@ namespace TShockAPI
                 server.Log.Debug(GetString("Bouncer / OnFoodPlatterTryPlacing rejected disabled from {0}", tsPlayer.Name));
                 Item item = new Item();
                 item.netDefaults(server, itemId);
-                tsPlayer.GiveItemCheck(itemId, item.Name, args.Packet.Stack, args.Packet.Prefix);
+                tsPlayer.GiveItemCheck(itemId, Lang.GetItemNameValue(item.type), args.Packet.Stack, args.Packet.Prefix);
                 tsPlayer.SendTileSquareCentered(pos.X, pos.Y, 1);
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
@@ -3411,7 +3416,7 @@ namespace TShockAPI
                 server.Log.Debug(GetString("Bouncer / OnFoodPlatterTryPlacing rejected permissions from {0}", tsPlayer.Name));
                 Item item = new Item();
                 item.netDefaults(server, itemId);
-                tsPlayer.GiveItemCheck(itemId, item.Name, args.Packet.Stack, args.Packet.Prefix);
+                tsPlayer.GiveItemCheck(itemId, Lang.GetItemNameValue(item.type), args.Packet.Stack, args.Packet.Prefix);
                 tsPlayer.SendTileSquareCentered(pos.X, pos.Y, 1);
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
@@ -3458,7 +3463,7 @@ namespace TShockAPI
                 server.Log.Debug(GetString("Bouncer / OnDisplayJarTryPlacing rejected disabled from {0}", tsPlayer.Name));
                 Item item = new Item();
                 item.netDefaults(server, itemId);
-                tsPlayer.GiveItemCheck(itemId, item.Name, args.Packet.Stack, args.Packet.Prefix);
+                tsPlayer.GiveItemCheck(itemId, Lang.GetItemNameValue(item.type), args.Packet.Stack, args.Packet.Prefix);
                 tsPlayer.SendTileSquareCentered(x, y, 1);
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
@@ -3469,7 +3474,7 @@ namespace TShockAPI
                 server.Log.Debug(GetString("Bouncer / OnDisplayJarTryPlacing rejected permissions from {0}", tsPlayer.Name));
                 Item item = new Item();
                 item.netDefaults(server, itemId);
-                tsPlayer.GiveItemCheck(itemId, item.Name, args.Packet.Stack, args.Packet.Prefix);
+                tsPlayer.GiveItemCheck(itemId, Lang.GetItemNameValue(item.type), args.Packet.Stack, args.Packet.Prefix);
                 tsPlayer.SendTileSquareCentered(x, y, 1);
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;

@@ -136,6 +136,8 @@ public abstract partial class ServerSurfaceConsole
         Session.PublishSurfaceHostOperation(SurfaceHostOperations.Clear());
     }
 
+    public virtual bool CanReadInput => true;
+
     public override string? ReadLine() {
         return ConsoleReadScope.ReadLine();
     }
@@ -282,6 +284,7 @@ public abstract partial class ServerSurfaceConsole
     }
 
     private void PublishTextOutput(StreamPayloadKind kind, string? value, bool wrapCurrentColors) {
+        ManagedWorldConsole.Append(Server, value, kind == StreamPayloadKind.AppendLine);
         if (string.IsNullOrEmpty(value)) {
             if (kind == StreamPayloadKind.AppendLine) {
                 Session.PublishSurfaceOperation(SurfaceOperations.Stream(

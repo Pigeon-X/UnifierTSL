@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using Terraria;
 using Terraria.ID;
+using Terraria.Localization;
 using TShockAPI.Commanding;
 using TShockAPI.DB;
 using TShockAPI.Localization;
@@ -141,7 +142,7 @@ namespace TShockAPI.ConsolePrompting
     {
         private const int LegacyItemExplainCacheLimit = 2048;
         private static readonly Lock LegacyItemExplainCacheLock = new();
-        private static readonly Dictionary<string, PromptParamExplainResult> LegacyItemExplainCache =
+        private static readonly Dictionary<string, Dictionary<string, PromptParamExplainResult>> LegacyItemExplainCache =
             new(StringComparer.OrdinalIgnoreCase);
 
         private static readonly IReadOnlyDictionary<SemanticKey, IParamValueExplainer> All =
@@ -324,79 +325,93 @@ namespace TShockAPI.ConsolePrompting
                 return Invalid();
             }
 
-            if (TryGetLegacyItemExplainResult(rawSearch, out var cached)) {
+            if (TryGetLegacyItemExplainResult(context.Server, rawSearch, out var cached)) {
                 return cached;
             }
 
-            var result = ResolveLegacyItemExplainResult(rawSearch);
-            CacheLegacyItemExplainResult(rawSearch, result);
+            var result = ResolveLegacyItemExplainResult(rawSearch, context.Server);
+            CacheLegacyItemExplainResult(context.Server, rawSearch, result);
             return result;
         }
 
-        private static PromptParamExplainResult ResolveLegacyItemExplainResult(string rawSearch) {
+        private static PromptParamExplainResult ResolveLegacyItemExplainResult(string rawSearch, ServerContext? server) {
             if (int.TryParse(rawSearch, out _)) {
-                return ResolveLegacyItemExplainResultViaUtils(rawSearch);
+                return ResolveLegacyItemExplainResultViaUtils(rawSearch, server);
             }
 
             if (Utils.GetItemFromTag(rawSearch) is Item tagItem) {
-                return Resolved(tagItem.Name);
+                return Resolved(GetLocalizedItemName(server, tagItem.type));
             }
 
             var exactMatches = CommandPromptCommonObjects.GetItemIdsByExactName(rawSearch);
             if (exactMatches.Count > 0) {
-                return Resolved(ResolveLegacyItemDisplayName(exactMatches[0]));
+                return Resolved(ResolveLegacyItemDisplayName(server, exactMatches[0]));
             }
 
             var prefixMatches = CommandPromptCommonObjects.ResolveItemIdsByPrefix(rawSearch);
             if (prefixMatches.Count == 1) {
-                return Resolved(ResolveLegacyItemDisplayName(prefixMatches[0]));
+                return Resolved(ResolveLegacyItemDisplayName(server, prefixMatches[0]));
             }
 
             if (prefixMatches.Count > 1) {
                 // Multiple prefix hits are already enough to make the legacy command ambiguous.
                 // Prompt routing only needs that ambiguity state plus a representative preview,
                 // so scanning the much larger contains-set here just burns CPU while editing.
-                return Ambiguous(prefixMatches.Select(FormatLegacyItemAmbiguousDisplay));
+                return Ambiguous(prefixMatches.Select(itemId => FormatLegacyItemAmbiguousDisplay(server, itemId)));
             }
 
             var containsMatches = CommandPromptCommonObjects.ResolveItemIdsByContains(rawSearch);
             return containsMatches.Count switch {
                 0 => Invalid(),
-                1 => Resolved(ResolveLegacyItemDisplayName(containsMatches[0])),
-                _ => Ambiguous(containsMatches.Select(FormatLegacyItemAmbiguousDisplay)),
+                1 => Resolved(ResolveLegacyItemDisplayName(server, containsMatches[0])),
+                _ => Ambiguous(containsMatches.Select(itemId => FormatLegacyItemAmbiguousDisplay(server, itemId))),
             };
         }
 
-        private static PromptParamExplainResult ResolveLegacyItemExplainResultViaUtils(string rawSearch) {
+        private static PromptParamExplainResult ResolveLegacyItemExplainResultViaUtils(string rawSearch, ServerContext? server) {
             var matches = Utils.GetItemByIdOrName(rawSearch);
             return matches.Count switch {
                 0 => Invalid(),
-                1 => Resolved(matches[0].Name),
-                _ => Ambiguous(matches.Select(static item => $"{item.Name}({item.type})")),
+                1 => Resolved(GetLocalizedItemName(server, matches[0].type)),
+                _ => Ambiguous(matches.Select(item => $"{GetLocalizedItemName(server, item.type)}({item.type})")),
             };
         }
 
-        private static string ResolveLegacyItemDisplayName(int itemId) {
-            return CommandPromptCommonObjects.GetItemDisplayName(itemId) ?? Utils.GetItemById(itemId).Name;
+        private static string ResolveLegacyItemDisplayName(ServerContext? server, int itemId) {
+            return GetLocalizedItemName(server, itemId);
         }
 
-        private static string FormatLegacyItemAmbiguousDisplay(int itemId) {
-            return $"{ResolveLegacyItemDisplayName(itemId)}({itemId})";
+        private static string GetLocalizedItemName(ServerContext? server, int itemId) {
+            return server is null
+                ? EnglishLanguage.GetItemNameById(itemId) ?? itemId.ToString()
+                : Lang.GetItemNameValue(itemId);
         }
 
-        private static bool TryGetLegacyItemExplainResult(string rawSearch, out PromptParamExplainResult result) {
+        private static string FormatLegacyItemAmbiguousDisplay(ServerContext? server, int itemId) {
+            return $"{ResolveLegacyItemDisplayName(server, itemId)}({itemId})";
+        }
+
+        private static bool TryGetLegacyItemExplainResult(ServerContext? server, string rawSearch, out PromptParamExplainResult result) {
             lock (LegacyItemExplainCacheLock) {
-                return LegacyItemExplainCache.TryGetValue(rawSearch, out result);
+                result = default;
+                return LegacyItemExplainCache.TryGetValue(server?.Name ?? string.Empty, out var serverCache)
+                    && serverCache.TryGetValue(rawSearch, out result);
             }
         }
 
-        private static void CacheLegacyItemExplainResult(string rawSearch, PromptParamExplainResult result) {
+        private static void CacheLegacyItemExplainResult(ServerContext? server, string rawSearch, PromptParamExplainResult result) {
             lock (LegacyItemExplainCacheLock) {
-                if (LegacyItemExplainCache.Count >= LegacyItemExplainCacheLimit) {
-                    LegacyItemExplainCache.Clear();
+                var serverName = server?.Name ?? string.Empty;
+                if (!LegacyItemExplainCache.TryGetValue(serverName, out var serverCache)) {
+                    serverCache = new Dictionary<string, PromptParamExplainResult>(StringComparer.OrdinalIgnoreCase);
+                    LegacyItemExplainCache.Add(serverName, serverCache);
                 }
 
-                LegacyItemExplainCache[rawSearch] = result;
+                if (serverCache.Count >= LegacyItemExplainCacheLimit) {
+                    serverCache.Clear();
+                }
+
+                serverCache[rawSearch] = result;
             }
         }
 
@@ -552,7 +567,7 @@ namespace TShockAPI.ConsolePrompting
             foreach (var npc in context.Server.Main.npc.Where(static npc => npc.active)) {
                 hash.Add(npc.whoAmI);
                 hash.Add(npc.netID);
-                hash.Add(npc.FullName ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+                hash.Add(Lang.GetNPCNameValue(npc.netID), StringComparer.OrdinalIgnoreCase);
             }
 
             return hash.ToHashCode();
@@ -616,7 +631,7 @@ namespace TShockAPI.ConsolePrompting
                     ? []
                     : [.. context.Server.Main.npc
                         .Where(static npc => npc.active)
-                        .Select(static npc => npc.FullName)
+                        .Select(npc => Lang.GetNPCNameValue(npc.netID))
                         .Where(static name => !string.IsNullOrWhiteSpace(name))
                         .Select(static name => name.Trim())
                         .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -745,7 +760,7 @@ namespace TShockAPI.ConsolePrompting
             foreach (var npc in context.Server.Main.npc.Where(static npc => npc.active)) {
                 hash.Add(npc.whoAmI);
                 hash.Add(npc.netID);
-                hash.Add(npc.FullName ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+                hash.Add(Lang.GetNPCNameValue(npc.netID), StringComparer.OrdinalIgnoreCase);
             }
 
             return hash.ToHashCode();
@@ -1121,10 +1136,10 @@ namespace TShockAPI.ConsolePrompting
             }
 
             if (npcs.Count == 1) {
-                return Resolved(npcs[0].FullName);
+                return Resolved(GetLocalizedNpcName(context.Server, npcs[0].netID));
             }
 
-            return Ambiguous(npcs.Select(static npc => npc.FullName));
+            return Ambiguous(npcs.Select(npc => GetLocalizedNpcName(context.Server, npc.netID)));
         }
 
         private static PromptParamExplainResult ExplainLiveNpc(PromptParamExplainContext context) {
@@ -1137,13 +1152,14 @@ namespace TShockAPI.ConsolePrompting
 
             foreach (var npc in context.Server.Main.npc.Where(static npc => npc.active)) {
                 var englishName = EnglishLanguage.GetNpcNameById(npc.netID);
-                if (string.Equals(npc.FullName, search, StringComparison.InvariantCultureIgnoreCase)
+                var displayName = Lang.GetNPCNameValue(npc.netID);
+                if (string.Equals(displayName, search, StringComparison.InvariantCultureIgnoreCase)
                     || string.Equals(englishName, search, StringComparison.InvariantCultureIgnoreCase)) {
                     matches = [npc];
                     break;
                 }
 
-                if (npc.FullName.StartsWith(search, StringComparison.InvariantCultureIgnoreCase)
+                if (displayName.StartsWith(search, StringComparison.InvariantCultureIgnoreCase)
                     || englishName?.StartsWith(search, StringComparison.InvariantCultureIgnoreCase) == true) {
                     matches.Add(npc);
                 }
@@ -1154,10 +1170,16 @@ namespace TShockAPI.ConsolePrompting
             }
 
             if (matches.Count == 1) {
-                return Resolved(matches[0].FullName);
+                return Resolved(Lang.GetNPCNameValue(matches[0].netID));
             }
 
-            return Ambiguous(matches.Select(static npc => $"{npc.FullName}({npc.whoAmI})"));
+            return Ambiguous(matches.Select(npc => $"{Lang.GetNPCNameValue(npc.netID)}({npc.whoAmI})"));
+        }
+
+        private static string GetLocalizedNpcName(ServerContext? server, int netId) {
+            return server is null
+                ? EnglishLanguage.GetNpcNameById(netId) ?? netId.ToString()
+                : Lang.GetNPCNameValue(netId);
         }
 
         private static PromptParamExplainResult Resolved(string? displayText) {
