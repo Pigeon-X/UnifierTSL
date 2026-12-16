@@ -101,7 +101,6 @@ namespace UnifierTSL.Servers
         }
         protected virtual void SendWorldEntities(int whoAmI) {
             Network.LocalClientSender sender = UnifiedServerCoordinator.clientSenders[whoAmI];
-            NetMessage.SyncConnectedPlayer(whoAmI);
             NetMessage.TrySendData(MessageID.SyncPlayerChestIndex, whoAmI, -1, null, whoAmI, Main.player[whoAmI].chest);
             NetMessage.TrySendData(MessageID.SyncProjectileTrackers, whoAmI, -1, null, whoAmI);
             NetMessage.TrySendData(MessageID.RequestTileEntityInteraction, whoAmI, -1, null, -1, whoAmI);
@@ -240,7 +239,9 @@ namespace UnifierTSL.Servers
         #region Sync Player Join To Others
         public virtual void SyncPlayerJoinToOthers(int whoAmI) {
             SyncCountsAsHostForGameplay(whoAmI, Netplay.DoesPlayerSlotCountAsAHost(whoAmI));
-            NetMessage.SyncOnePlayer(whoAmI, -1, whoAmI);
+            // SyncConnectedPlayer also calls SyncOnePlayer. During transfer the
+            // socket stays in state 10, but only Spawn activates the destination player.
+            NetMessage.SyncConnectedPlayer(whoAmI);
             NetMessage.greetPlayer(whoAmI);
         }
         #endregion

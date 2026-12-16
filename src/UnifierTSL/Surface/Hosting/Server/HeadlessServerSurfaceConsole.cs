@@ -7,7 +7,7 @@ using UnifierTSL.Surface.Prompting;
 
 namespace UnifierTSL.Surface.Hosting.Server;
 
-internal sealed class HeadlessServerSurfaceConsole : ServerSurfaceConsole
+public sealed class HeadlessServerSurfaceConsole : ServerSurfaceConsole
 {
     private sealed class NullSurfaceSession : ISurfaceSession
     {

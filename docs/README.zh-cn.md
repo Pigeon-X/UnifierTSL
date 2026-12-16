@@ -141,8 +141,10 @@ UnifierTSL 把 [OTAPI Unified Server Process](https://github.com/CedaryCat/OTAPI
 | 组件 | 版本 | 来源 |
 |:--|:--|:--|
 | 目标框架 | `.NET 9.0` | `src/UnifierTSL/*.csproj` |
-| Terraria | `1.4.5.8` | 项目引用的 OTAPI.USP 包中的 `OTAPI.dll` |
-| OTAPI USP | `1.2.0-pre-release-upstream.5` | `src/UnifierTSL/UnifierTSL.csproj` |
+| Terraria | `1.4.6.2` | 项目引用的 OTAPI.USP 包中的 `OTAPI.dll` |
+| OTAPI USP | `1.2.0-terraria.1.4.6.2` | `src/UnifierTSL/UnifierTSL.csproj` |
+
+**Pigeon-X 1.4.6.2** 先按 [OTAPI 构建说明](https://github.com/Pigeon-X/OTAPI.UnifiedServerProcess/tree/1.4.6.2) 生成同级 `feed` 目录里的本地包。此版本在目标世界生成玩家后同步连接状态，提供无窗口控制台和 TShock 控制台命令接口。原版插件见 [UTSLServerPlugin](https://github.com/Pigeon-X/UTSLServerPlugin/tree/1.4.6.2)。
 
 <details>
 <summary><strong>TShock 与依赖详情</strong></summary>
@@ -272,15 +274,15 @@ chmod +x UnifierTSL
 **1.** 克隆并还原依赖：
 
 ```bash
-git clone https://github.com/CedaryCat/UnifierTSL.git
+git clone --branch 1.4.6.2 https://github.com/Pigeon-X/UnifierTSL.git
 cd UnifierTSL
-dotnet restore src/UnifierTSL.slnx
+dotnet restore src/UnifierTSL.slnx "-p:RestoreAdditionalProjectSources=$PWD/../feed"
 ```
 
 **2.** 构建：
 
 ```bash
-dotnet build src/UnifierTSL.slnx -c Debug
+dotnet build src/UnifierTSL.slnx -c Debug --no-restore -p:DisableGitVersionTask=true
 ```
 
 **3.** （可选）生成本地 Publisher 产物：
@@ -571,10 +573,10 @@ graph LR
 
 ```bash
 # 还原依赖
-dotnet restore src/UnifierTSL.slnx
+dotnet restore src/UnifierTSL.slnx "-p:RestoreAdditionalProjectSources=$PWD/../feed"
 
 # 构建（Debug）
-dotnet build src/UnifierTSL.slnx -c Debug
+dotnet build src/UnifierTSL.slnx -c Debug --no-restore -p:DisableGitVersionTask=true
 
 # 启动器测试运行
 dotnet run --project src/UnifierTSL/UnifierTSL.csproj -- \

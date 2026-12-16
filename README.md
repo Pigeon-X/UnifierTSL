@@ -140,8 +140,10 @@ The baseline values below come straight from project files and restored package 
 | Component | Version | Source |
 |:--|:--|:--|
 | Target framework | `.NET 9.0` | `src/UnifierTSL/*.csproj` |
-| Terraria | `1.4.5.8` | `OTAPI.dll` from the OTAPI USP package referenced by this project |
-| OTAPI USP | `1.2.0-pre-release-upstream.5` | `src/UnifierTSL/UnifierTSL.csproj` |
+| Terraria | `1.4.6.2` | `OTAPI.dll` from the OTAPI USP package referenced by this project |
+| OTAPI USP | `1.2.0-terraria.1.4.6.2` | `src/UnifierTSL/UnifierTSL.csproj` |
+
+**Pigeon-X 1.4.6.2** First [build the matching OTAPI package](https://github.com/Pigeon-X/OTAPI.UnifiedServerProcess/tree/1.4.6.2) into the sibling `feed` directory. This build synchronizes connected players after spawning in the destination world and exposes the headless console and TShock console command APIs for [UTSLServerPlugin](https://github.com/Pigeon-X/UTSLServerPlugin/tree/1.4.6.2).
 
 <details>
 <summary><strong>TShock and dependency details</strong></summary>
@@ -271,15 +273,15 @@ Take this path if you want local debugging, CI integration, or your own Publishe
 **1.** Clone and restore:
 
 ```bash
-git clone https://github.com/CedaryCat/UnifierTSL.git
+git clone --branch 1.4.6.2 https://github.com/Pigeon-X/UnifierTSL.git
 cd UnifierTSL
-dotnet restore src/UnifierTSL.slnx
+dotnet restore src/UnifierTSL.slnx "-p:RestoreAdditionalProjectSources=$PWD/../feed"
 ```
 
 **2.** Build:
 
 ```bash
-dotnet build src/UnifierTSL.slnx -c Debug
+dotnet build src/UnifierTSL.slnx -c Debug --no-restore -p:DisableGitVersionTask=true
 ```
 
 **3.** *(Optional)* Produce local Publisher output:
@@ -570,10 +572,10 @@ Command System V2 is the recommended way to expose commands from plugins. Contro
 
 ```bash
 # Restore dependencies
-dotnet restore src/UnifierTSL.slnx
+dotnet restore src/UnifierTSL.slnx "-p:RestoreAdditionalProjectSources=$PWD/../feed"
 
 # Build (Debug)
-dotnet build src/UnifierTSL.slnx -c Debug
+dotnet build src/UnifierTSL.slnx -c Debug --no-restore -p:DisableGitVersionTask=true
 
 # Run launcher with test world
 dotnet run --project src/UnifierTSL/UnifierTSL.csproj -- \
