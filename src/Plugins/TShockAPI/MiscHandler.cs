@@ -145,7 +145,7 @@ namespace TShockAPI
         }
 
         static void OnPostInit(ref ReadonlyNoCancelEventArgs<StartedEvent> args) {
-            if (!Config.GlobalSettings.DisableUUIDLogin) {
+            if (!DimensionTransfer.Enabled && !Config.GlobalSettings.DisableUUIDLogin) {
                 Log.Info(
                     "UUID WARNING:\r\n" +
                     GetString("Login using UUID enabled. Users automatically login via UUID.") + "\r\n" +
@@ -153,7 +153,10 @@ namespace TShockAPI
             }
 
             // Disable the auth system if "setup.lock" is present or a user account already exists
-            if (File.Exists(Path.Combine(SavePath, "setup.lock")) || (UserAccounts.GetUserAccounts().Count > 0)) {
+            if (DimensionTransfer.Live) {
+                SetupToken = 0;
+            }
+            else if (File.Exists(Path.Combine(SavePath, "setup.lock")) || (UserAccounts.GetUserAccounts().Count > 0)) {
                 SetupToken = 0;
 
                 if (File.Exists(Path.Combine(SavePath, "setup-code.txt"))) {
@@ -494,6 +497,10 @@ namespace TShockAPI
         private static void OnJoin(ref ReadonlyEventArgs<ReceiveFullClientInfo> args) {
             var client = args.Content.Client;
             var player = new TSPlayer(client.Id);
+            if (!DimensionTransfer.Join(player, args.Content.Player.name)) {
+                args.Handled = args.StopPropagation = true;
+                return;
+            }
             Players[player.Index] = player;
 
             var ip = Utils.GetRealIP(client.Socket.GetRemoteAddress().ToString()!);
@@ -760,7 +767,10 @@ namespace TShockAPI
                 return;
             }
 
-            if (player.State < (int)ConnectionState.Complete && !AllowedEarlyPackets.Contains(type)) {
+            if ((DimensionTransfer.Live && !player.IsLoggedIn &&
+                 type is not (PacketTypes.ContinueConnecting2 or PacketTypes.PlayerInfo or PacketTypes.PlayerSlot
+                     or PacketTypes.PlayerHp or PacketTypes.PlayerMana or PacketTypes.PlayerBuff or PacketTypes.SyncLoadout))
+                || (player.State < (int)ConnectionState.Complete && !AllowedEarlyPackets.Contains(type))) {
                 args.Handled = true;
                 args.StopPropagation = true;
                 return;

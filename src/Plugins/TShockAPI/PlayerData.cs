@@ -288,7 +288,9 @@ namespace TShockAPI
 		/// Restores a player's character to the state stored in the database
 		/// </summary>
 		/// <param name="player"></param>
-		public void RestoreCharacter(TSPlayer player)
+		public void RestoreCharacter(TSPlayer player) => TryRestoreCharacter(player, false);
+
+		internal bool TryRestoreCharacter(TSPlayer player, bool transfer)
 		{
 			var server = player.GetCurrentServer();
 			var tplayer = player.TPlayer;
@@ -748,11 +750,14 @@ namespace TShockAPI
 					server.NetManager.SendToClient(response, player.Index);
 				}
 			}
+			return true;
 			}
 			catch (Exception ex)
 			{
+				if (transfer) return false;
 				TShock.Log.Error(GetString($"SSC restore failed for {player.Name}: {ex.Message}"));
 				player.Kick(GetString("SSC restore failed. Please rejoin."));
+				return false;
 			}
 			finally
 			{

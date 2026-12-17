@@ -180,6 +180,7 @@ namespace TShockAPI
             runtimeRegistrations += TerminalCommandDispatchRegistry.Register<TShockTerminalCommandDispatchAdapter>();
             runtimeRegistrations += TShockPromptInstaller.Install();
             runtimeRegistrations += InstallCommandJobRunner();
+            DimensionTransfer.Start(SavePath);
             GetDataHandlers.InitGetDataHandler();
 
             ModuleManager.Initialise([this]);
@@ -287,6 +288,7 @@ namespace TShockAPI
         }
 
         private void DisposeRuntimeRegistrations() {
+            DimensionTransfer.Stop();
             runtimeRegistrations?.Dispose();
             runtimeRegistrations = null;
         }

@@ -44,6 +44,47 @@ namespace TShockAPI.DB
             public string KnownIPs { get; set; } = "";
         }
         readonly Func<DataConnection> _dbFactory;
+
+        [Table("DimensionAccounts")]
+        private sealed class DimensionAccount
+        {
+            [PrimaryKey] public string Origin { get; set; } = "";
+            [Column] public int LiveId { get; set; }
+        }
+
+        internal UserAccount ResolveSurvival(Guid realm, int cityId, string name, Configuration.SscSettings settings) {
+            using var db = _dbFactory();
+            if (!db.DataProvider.Name.StartsWith("SQLite", StringComparison.OrdinalIgnoreCase) ||
+                !settings.Enabled || cityId <= 0 || realm == Guid.Empty)
+                throw new InvalidOperationException();
+            using var transaction = db.BeginTransaction();
+            db.CreateTable<DimensionAccount>(tableOptions: TableOptions.CreateIfNotExists);
+            var key = $"{realm:N}/{cityId}";
+            var link = db.GetTable<DimensionAccount>().SingleOrDefault(x => x.Origin == key);
+            var users = db.GetTable<UserTable>();
+            UserTable row;
+            if (link == null) {
+                if (users.Any(x => x.Username == name)) throw new InvalidOperationException();
+                row = new UserTable {
+                    Username = name, Usergroup = "default", UUID = "",
+                    Registered = DateTime.UtcNow.ToString("s", System.Globalization.CultureInfo.InvariantCulture),
+                    Password = BCrypt::BCrypt.Net.BCrypt.HashPassword(
+                        Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)))
+                };
+                row.ID = db.InsertWithInt32Identity(row);
+                if (row.ID <= 0 || db.GetTable<DimensionAccount>().Any(x => x.LiveId == row.ID))
+                    throw new InvalidOperationException();
+                db.Insert(new DimensionAccount { Origin = key, LiveId = row.ID });
+                CharacterManager.SeedInitialData(db, row.ID, settings);
+            }
+            else {
+                row = users.Single(x => x.ID == link.LiveId);
+                if (row.Username != name || row.Usergroup != "default" || !string.IsNullOrEmpty(row.UUID))
+                    throw new InvalidOperationException();
+            }
+            transaction.Commit();
+            return LoadUserAccountFromTable(new UserAccount(), row);
+        }
         public UserAccountManager(DataConnection db) {
             _dbFactory = DataConnectionFactory.FromPrototype(db);
 

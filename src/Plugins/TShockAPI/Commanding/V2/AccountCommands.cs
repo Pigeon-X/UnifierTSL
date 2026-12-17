@@ -19,7 +19,7 @@ namespace TShockAPI.Commanding.V2
         [LegacyLoginStateGuard]
         [TShockCommand(nameof(Permissions.canlogin), PlayerScope = true)]
         public static CommandOutcome ExecuteUuid([FromAmbientContext] TSExecutionContext context) {
-            if (TShock.Config.GlobalSettings.DisableUUIDLogin) {
+            if (DimensionTransfer.Enabled || TShock.Config.GlobalSettings.DisableUUIDLogin) {
                 return BuildUsage();
             }
 
@@ -90,6 +90,7 @@ namespace TShockAPI.Commanding.V2
         }
 
         private static CommandOutcome? ValidateLoginState(TSExecutionContext context, TSPlayer tsPlayer) {
+            if (DimensionTransfer.Live) return CommandOutcome.Error("Transfer required.");
             var server = context.Server!;
             if (tsPlayer.LoginAttempts > TShock.Config.GlobalSettings.MaximumLoginAttempts
                 && TShock.Config.GlobalSettings.MaximumLoginAttempts != -1) {
@@ -134,7 +135,7 @@ namespace TShockAPI.Commanding.V2
                 }
 
                 var authenticated = account.VerifyPassword(password)
-                    || (usingUuid
+                    || (usingUuid && !DimensionTransfer.Enabled
                         && account.UUID == tsPlayer.UUID
                         && !TShock.Config.GlobalSettings.DisableUUIDLogin
                         && !string.IsNullOrWhiteSpace(tsPlayer.UUID));
@@ -210,7 +211,7 @@ namespace TShockAPI.Commanding.V2
 
         private static CommandOutcome BuildUsage() {
             var builder = CommandOutcome.CreateBuilder(succeeded: false);
-            if (!TShock.Config.GlobalSettings.DisableUUIDLogin) {
+            if (!DimensionTransfer.Enabled && !TShock.Config.GlobalSettings.DisableUUIDLogin) {
                 builder.AddInfo(GetString("{0}login - Authenticates you using your UUID and character name.", Commands.Specifier));
             }
 
@@ -237,6 +238,7 @@ namespace TShockAPI.Commanding.V2
         [IgnoreTrailingArguments]
         [TShockCommand(nameof(Permissions.canlogout), PlayerScope = true)]
         public static CommandOutcome Execute([FromAmbientContext] TSExecutionContext context) {
+            if (DimensionTransfer.Live) return CommandOutcome.Error("Transfer required.");
             var tsPlayer = context.Player!;
 
             if (!tsPlayer.IsLoggedIn) {
@@ -270,6 +272,7 @@ namespace TShockAPI.Commanding.V2
             [FromAmbientContext] TSExecutionContext context,
             string oldPassword,
             string newPassword) {
+            if (DimensionTransfer.Live) return CommandOutcome.Error("Transfer required.");
             var tsPlayer = context.Player!;
             var account = tsPlayer.Account;
             if (!tsPlayer.IsLoggedIn || account is null) {
@@ -342,6 +345,7 @@ namespace TShockAPI.Commanding.V2
             TSExecutionContext context,
             string accountName,
             string password) {
+            if (DimensionTransfer.Live) return CommandOutcome.Error("Transfer required.");
             var tsPlayer = context.Player!;
             UserAccount account = new();
             if (string.IsNullOrWhiteSpace(accountName)) {

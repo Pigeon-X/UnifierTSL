@@ -195,6 +195,7 @@ namespace TShockAPI.DB
             }
             catch (Exception ex) {
                 TShock.Log.Error(ex.ToString());
+                return new PlayerData(false);
             }
 
             return playerData;
@@ -263,20 +264,30 @@ namespace TShockAPI.DB
         }
 
         public bool SeedInitialData(UserAccount account) {
-            var items = new List<NetItem>(TShock.ServerSideCharacterConfig.Settings.StartingInventory);
+            try {
+                using var db = _dbFactory();
+                SeedInitialData(db, account.ID, TShock.ServerSideCharacterConfig.Settings);
+                return true;
+            }
+            catch (Exception ex) {
+                TShock.Log.Error(ex.ToString());
+                return false;
+            }
+        }
+
+        internal static void SeedInitialData(DataConnection db, int accountId, Configuration.SscSettings settings) {
+            var items = new List<NetItem>(settings.StartingInventory);
             if (items.Count < NetItem.MaxInventory)
                 items.AddRange(new NetItem[NetItem.MaxInventory - items.Count]);
 
             string initialItems = string.Join("~", items.Take(NetItem.MaxInventory));
 
-            try {
-                using var db = _dbFactory();
-                db.Insert(new Character {
-                    AccountId = account.ID,
-                    Health = TShock.ServerSideCharacterConfig.Settings.StartingHealth,
-                    MaxHealth = TShock.ServerSideCharacterConfig.Settings.StartingHealth,
-                    Mana = TShock.ServerSideCharacterConfig.Settings.StartingMana,
-                    MaxMana = TShock.ServerSideCharacterConfig.Settings.StartingMana,
+            db.Insert(new Character {
+                    AccountId = accountId,
+                    Health = settings.StartingHealth,
+                    MaxHealth = settings.StartingHealth,
+                    Mana = settings.StartingMana,
+                    MaxMana = settings.StartingMana,
                     Inventory = initialItems,
                     spawnX = -1,
                     spawnY = -1,
@@ -284,13 +295,7 @@ namespace TShockAPI.DB
                     deathsPVE = 0,
                     deathsPVP = 0,
                     team = 0
-                });
-                return true;
-            }
-            catch (Exception ex) {
-                TShock.Log.Error(ex.ToString());
-                return false;
-            }
+            });
         }
         public bool InsertPlayerData(TSPlayer player, bool fromCommand = false) {
             if (!player.IsLoggedIn || player.State < (int)ConnectionState.Complete)

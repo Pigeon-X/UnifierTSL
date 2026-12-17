@@ -115,14 +115,25 @@ public sealed class ManagedLauncherShutdown : BasePlugin
         UnifierApi.Logger.Info($"MANAGED_SHUTDOWN_BEGIN saveWorlds={saveWorlds}");
 
         var worlds = UnifiedServerCoordinator.Servers;
+        // Stop() joins and then clears RunningThread. Keep the original thread
+        // references so a missed IsRunning reset cannot strand the launcher.
+        var threads = worlds.Select(world => world.RunningThread).ToArray();
+        if (worlds.Any(world => world.IsRunning && world.RunningThread == null))
+            throw new InvalidOperationException("Running world has no thread identity.");
         foreach (var world in worlds.Where(world => world.IsRunning))
         {
             world.Netplay.SaveOnServerExit = false;
             Utils.StopServer(world, saveWorlds, "Server shutting down!");
         }
         await Task.WhenAll(worlds.Select(world => world.Stop())).WaitAsync(TimeSpan.FromSeconds(60));
-        if (UnifiedServerCoordinator.Servers.Any(world => world.IsRunning || world.RunningThread?.IsAlive == true))
+        var remaining = UnifiedServerCoordinator.Servers;
+        if (threads.Any(thread => thread?.IsAlive == true) ||
+            worlds.Any(world => world.RunningThread != null) ||
+            remaining.Any(world => !worlds.Any(original => ReferenceEquals(world, original)) ||
+                                   world.RunningThread != null))
             throw new InvalidOperationException("World shutdown is incomplete.");
+        if (remaining.Any(world => world.IsRunning))
+            UnifierApi.Logger.Warning("MANAGED_SHUTDOWN_STALE_FLAG_AFTER_JOIN");
         UnifierApi.Logger.Info($"MANAGED_SHUTDOWN_WORLDS_JOINED count={worlds.Length}");
 
         var exitCode = 0;

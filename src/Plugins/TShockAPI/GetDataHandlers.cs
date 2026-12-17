@@ -348,14 +348,31 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            var account = TShock.UserAccounts.GetUserAccountByName(tsPlayer.Name);
+            if (DimensionTransfer.Enabled && (tsPlayer.RequiresPassword || DimensionTransfer.IsWorldRefresh(tsPlayer))) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                if (!tsPlayer.RequiresPassword)
+                    server.NetMessage.SendData((int)PacketTypes.WorldInfo, tsPlayer.Index);
+                return;
+            }
+
+            if (!DimensionTransfer.Resolve(tsPlayer, server.Main.ServerSideCharacter, out var account)) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                TShock.Log.Warning("Transfer rejected while resolving the target session.");
+                tsPlayer.Disconnect("跨服连接未能确认，请从主城重新发起传送。");
+                return;
+            }
+            bool transfer = account != null;
+            account ??= TShock.UserAccounts.GetUserAccountByName(tsPlayer.Name);
             tsPlayer.DataWhenJoined = new PlayerData(false);
             tsPlayer.DataWhenJoined.CopyCharacter(tsPlayer);
             tsPlayer.PlayerData = new PlayerData(false);
             tsPlayer.PlayerData.CopyCharacter(tsPlayer);
 
-            if (account != null && !setting.DisableUUIDLogin) {
-                if (account.UUID == tsPlayer.UUID) {
+            bool matchedDevice = !DimensionTransfer.Enabled && account != null && !setting.DisableUUIDLogin &&
+                !string.IsNullOrWhiteSpace(tsPlayer.UUID) && account.UUID == tsPlayer.UUID;
+            if ((transfer || matchedDevice) && account != null) {
                     if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
                         tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
 
@@ -375,14 +392,22 @@ namespace TShockAPI
                         tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
                     }
 
+                    if (transfer && server.Main.ServerSideCharacter && !tsPlayer.PlayerData.exists) {
+                        args.HandleMode = PacketHandleMode.Cancel;
+                        args.StopPropagation = true;
+                        tsPlayer.Disconnect("SSC unavailable.");
+                        return;
+                    }
+                    var previousGroup = tsPlayer.Group;
+                    var previousAccount = tsPlayer.Account;
                     tsPlayer.Group = group;
                     tsPlayer.tempGroup = null;
                     tsPlayer.Account = account;
-                    tsPlayer.IsLoggedIn = true;
+                    tsPlayer.IsLoggedIn = !transfer;
                     tsPlayer.IsDisabledForSSC = false;
 
                     if (server.Main.ServerSideCharacter) {
-                        if (tsPlayer.HasPermission(Permissions.bypassssc)) {
+                        if (!DimensionTransfer.Live && tsPlayer.HasPermission(Permissions.bypassssc)) {
                             if (tsPlayer.PlayerData.exists && TShock.ServerSideCharacterConfig.Settings.WarnPlayersAboutBypassPermission) {
                                 tsPlayer.SendWarningMessage(GetString("Bypass SSC is enabled for your account. SSC data will not be loaded or saved."));
                                 server.Log.Info(GetString($"{tsPlayer.Name} has SSC data in the database, but has the tshock.ignore.ssc permission. This means their SSC data is being ignored."));
@@ -391,8 +416,19 @@ namespace TShockAPI
                             tsPlayer.PlayerData.CopyCharacter(tsPlayer);
                             TShock.CharacterDB.InsertPlayerData(tsPlayer);
                         }
-                        tsPlayer.PlayerData.RestoreCharacter(tsPlayer);
+                        if (transfer) {
+                            if (!tsPlayer.PlayerData.TryRestoreCharacter(tsPlayer, true)) {
+                                tsPlayer.Account = previousAccount;
+                                tsPlayer.Group = previousGroup;
+                                args.HandleMode = PacketHandleMode.Cancel;
+                                args.StopPropagation = true;
+                                tsPlayer.Disconnect("SSC restore failed.");
+                                return;
+                            }
+                        }
+                        else tsPlayer.PlayerData.RestoreCharacter(tsPlayer);
                     }
+                    if (transfer) tsPlayer.IsLoggedIn = true;
                     tsPlayer.LoginFailsBySsi = false;
 
                     if (tsPlayer.HasPermission(Permissions.ignorestackhackdetection))
@@ -401,21 +437,25 @@ namespace TShockAPI
                     if (tsPlayer.HasPermission(Permissions.usebanneditem))
                         tsPlayer.IsDisabledForBannedWearable = false;
 
-                    tsPlayer.SendSuccessMessage(GetString($"Authenticated as {account.Name} successfully."));
-                    server.Log.Info(GetString($"{tsPlayer.Name} authenticated successfully as user {tsPlayer.Name}."));
+                    if (!transfer) {
+                        tsPlayer.SendSuccessMessage(GetString($"Authenticated as {account.Name} successfully."));
+                        server.Log.Info(GetString($"{tsPlayer.Name} authenticated successfully as user {tsPlayer.Name}."));
+                    }
                     Hooks.PlayerHooks.OnPlayerPostLogin(tsPlayer);
+                    if (transfer) DimensionTransfer.Complete(tsPlayer);
                     args.HandleMode = PacketHandleMode.Cancel;
-                }
+                    args.StopPropagation = true;
+                    return;
             }
-            else if (account != null && !setting.DisableLoginBeforeJoin) {
+            if ((account != null && !setting.DisableLoginBeforeJoin) || !string.IsNullOrEmpty(setting.ServerPassword)) {
                 tsPlayer.RequiresPassword = true;
+                if (DimensionTransfer.Enabled && !DimensionTransfer.Live && account != null && !setting.DisableLoginBeforeJoin)
+                    server.NetMessage.SendData((int)PacketTypes.Status, tsPlayer.Index, -1,
+                        NetworkText.FromLiteral("请输入主城角色账号密码。群绑定只用于生存服白名单。"));
                 server.NetMessage.SendData((int)PacketTypes.PasswordRequired, tsPlayer.Index);
                 args.HandleMode = PacketHandleMode.Cancel;
-            }
-            else if (!string.IsNullOrEmpty(setting.ServerPassword)) {
-                tsPlayer.RequiresPassword = true;
-                server.NetMessage.SendData((int)PacketTypes.PasswordRequired, tsPlayer.Index);
-                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
             }
 
             if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
@@ -428,6 +468,11 @@ namespace TShockAPI
         private static void HandleGetSection(ref ReceivePacketEvent<RequestTileData> args) {
 
             var tsPlayer = args.GetTSPlayer();
+            if (tsPlayer.RequiresPassword) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
+            }
             var server = args.LocalReceiver.Server;
 
             var setting = TShock.Config.GlobalSettings;
@@ -452,6 +497,11 @@ namespace TShockAPI
 
         private static void HandleSpawn(ref ReceivePacketEvent<SpawnPlayer> args) {
             var tsPlayer = args.GetTSPlayer();
+            if (tsPlayer.RequiresPassword) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
+            }
             var server = args.LocalReceiver.Server;
 
             short spawnX = args.Packet.Position.X;
@@ -968,7 +1018,7 @@ namespace TShockAPI
             var setting = TShock.Config.GlobalSettings;
 // #error TODO HandlePassword Logic
 
-            if (!tsPlayer.RequiresPassword) { 
+            if (DimensionTransfer.Live || !tsPlayer.RequiresPassword) {
                 args.HandleMode = PacketHandleMode.Cancel;
                 args.StopPropagation = true;
                 return;
@@ -1036,7 +1086,19 @@ namespace TShockAPI
                     args.StopPropagation = true;
                     return;
                 }
-                tsPlayer.Kick(GetString("Your password did not match this character's password."), true, true);
+                if (DimensionTransfer.Enabled) {
+                    // A saved password is submitted automatically. The client only clears
+                    // autoPass on the original localization key, never on a literal Kick.
+                    tsPlayer.SilentKickInProgress = true;
+                    TShock.Log.Warning("主城入服失败：角色账号密码错误。");
+                    server.NetMessage.SendData((int)PacketTypes.Status, tsPlayer.Index, -1,
+                        NetworkText.FromLiteral("角色账号密码错误。请用主城注册或修改后的密码，或清空手机服务器列表里保存的密码。"));
+                    server.NetMessage.SendData((int)PacketTypes.Disconnect, tsPlayer.Index, -1,
+                        NetworkText.FromKey("LegacyMultiplayer.1"));
+                }
+                else {
+                    tsPlayer.Kick(GetString("Your password did not match this character's password."), true, true);
+                }
 
                 args.HandleMode = PacketHandleMode.Cancel;
                 args.StopPropagation = true;
