@@ -140,10 +140,11 @@ internal static class DimensionTransfer
     }
 
     private static bool SafeGroup(Group group) => group.TotalPermissions.All(permission => permission.StartsWith("!") ||
-        permission == Permissions.canbuild || permission == Permissions.canregister || permission == Permissions.canlogin ||
+        permission == Permissions.canbuild || permission == Permissions.home || permission == Permissions.spawn ||
+        permission is "custom.use" or "bag.use" or "tprequest.tpat" or "tprequest.gettpr" ||
         permission == Permissions.canpartychat || permission == Permissions.cantalkinthird || permission == Permissions.canchat ||
         permission == Permissions.synclocalarea || permission == Permissions.sendemoji || permission == Permissions.warp ||
-        permission == Permissions.canchangepassword || permission == Permissions.canlogout || permission == Permissions.summonboss ||
+        permission == Permissions.summonboss ||
         permission == Permissions.spawnpets || permission == Permissions.worldupgrades || permission == Permissions.whisper ||
         permission == Permissions.wormhole || permission == Permissions.canpaint || permission == Permissions.pylon ||
         permission == Permissions.tppotion || permission == Permissions.magicconch || permission == Permissions.demonconch);

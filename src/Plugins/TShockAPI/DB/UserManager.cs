@@ -60,13 +60,14 @@ namespace TShockAPI.DB
             using var transaction = db.BeginTransaction();
             db.CreateTable<DimensionAccount>(tableOptions: TableOptions.CreateIfNotExists);
             var key = $"{realm:N}/{cityId}";
+            string currentGroup = CityGroupSync.Resolve(realm, cityId, name);
             var link = db.GetTable<DimensionAccount>().SingleOrDefault(x => x.Origin == key);
             var users = db.GetTable<UserTable>();
             UserTable row;
             if (link == null) {
                 if (users.Any(x => x.Username == name)) throw new InvalidOperationException();
                 row = new UserTable {
-                    Username = name, Usergroup = "default", UUID = "",
+                    Username = name, Usergroup = currentGroup, UUID = "",
                     Registered = DateTime.UtcNow.ToString("s", System.Globalization.CultureInfo.InvariantCulture),
                     Password = BCrypt::BCrypt.Net.BCrypt.HashPassword(
                         Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)))
@@ -79,8 +80,13 @@ namespace TShockAPI.DB
             }
             else {
                 row = users.Single(x => x.ID == link.LiveId);
-                if (row.Username != name || row.Usergroup != "default" || !string.IsNullOrEmpty(row.UUID))
+                if (row.Username != name || row.Usergroup is not ("default" or "superadmin") || !string.IsNullOrEmpty(row.UUID))
                     throw new InvalidOperationException();
+                if (row.Usergroup != currentGroup) {
+                    if (users.Where(u => u.ID == row.ID).Set(u => u.Usergroup, currentGroup).Update() != 1)
+                        throw new InvalidOperationException();
+                    row.Usergroup = currentGroup;
+                }
             }
             transaction.Commit();
             return LoadUserAccountFromTable(new UserAccount(), row);

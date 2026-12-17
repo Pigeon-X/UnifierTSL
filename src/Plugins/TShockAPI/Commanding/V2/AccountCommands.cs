@@ -6,6 +6,29 @@ using UnifierTSL.Logging;
 
 namespace TShockAPI.Commanding.V2
 {
+    /// <summary>Enroll the current character without dispatching a chat command or granting guest login.</summary>
+    public static class NewAccountLogin
+    {
+        public static bool Register(TSPlayer player, string password) {
+            if (DimensionTransfer.Live || !player.Active || player.IsLoggedIn || !player.FinishedHandshake ||
+                !player.ConnectionAlive || player.GetCurrentServer() is not { } server || server.Main.ServerSideCharacter ||
+                !ReferenceEquals(TShock.Players[player.Index], player) ||
+                TShock.Config.GlobalSettings.DefaultRegistrationGroupName != "default" ||
+                TShock.Groups.GetGroupByName("default") is not { } group || group.TotalPermissions.Contains("*"))
+                throw new InvalidOperationException("Invalid enrollment context");
+            var executor = new CommandExecutor(server, checked((byte)player.Index));
+            var context = new TSExecutionContext(executor, silent: false, new("player"));
+            if (!ReferenceEquals(context.Player, player) || LoginCommand.ValidateLoginState(context, player) != null)
+                throw new InvalidOperationException("Invalid enrollment state");
+            var account = new UserAccount { Name = player.Name, Group = "default", UUID = player.UUID };
+            account.CreateBCryptHash(password);
+            TShock.UserAccounts.AddUserAccount(account);
+            if (!ReferenceEquals(TShock.Players[player.Index], player) || player.Name != account.Name) return false;
+            LoginCommand.ExecutePassword(context, password);
+            return player.IsLoggedIn && player.Account?.Name == account.Name;
+        }
+    }
+
     [CommandController("login", Summary = nameof(ControllerSummary))]
     [TSCommandRoot(DoLog = false)]
     internal static class LoginCommand
@@ -89,7 +112,7 @@ namespace TShockAPI.Commanding.V2
             }
         }
 
-        private static CommandOutcome? ValidateLoginState(TSExecutionContext context, TSPlayer tsPlayer) {
+        internal static CommandOutcome? ValidateLoginState(TSExecutionContext context, TSPlayer tsPlayer) {
             if (DimensionTransfer.Live) return CommandOutcome.Error("Transfer required.");
             var server = context.Server!;
             if (tsPlayer.LoginAttempts > TShock.Config.GlobalSettings.MaximumLoginAttempts

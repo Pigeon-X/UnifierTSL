@@ -182,7 +182,8 @@ namespace UnifierTSL
                                 }
                                 UnifierApi.EventHub.Coordinator.CheckVersion.Invoke(ref checkCanJoin);
                                 if (!checkCanJoin.CanJoin) {
-                                    sender.Kick(Lang.mp[4].ToNetworkText(PendingRoot));
+                                    sender.Kick(msg.Version == expectedVersion ? Lang.mp[4].ToNetworkText(PendingRoot)
+                                        : NetworkText.FromLiteral($"客户端版本不匹配，请使用 Terraria {Main.versionNumber}（协议 {Main.curRelease}）再连接。"));
                                     break;
                                 }
                                 if (!string.IsNullOrEmpty(ServerPassword)) {
