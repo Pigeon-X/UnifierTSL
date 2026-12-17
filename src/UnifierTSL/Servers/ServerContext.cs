@@ -81,7 +81,9 @@ namespace UnifierTSL.Servers
 
                 string oldWorlds = Terraria.Main.WorldPath;
                 Directory.CreateDirectory(target);
-                string newWorlds = Path.Combine(target, "Worlds");
+                string? managedWorlds = Environment.GetEnvironmentVariable("UTSL_WORLD_PATH");
+                string newWorlds = string.IsNullOrWhiteSpace(forced) || string.IsNullOrWhiteSpace(managedWorlds)
+                    ? Path.Combine(target, "Worlds") : Path.GetFullPath(managedWorlds);
                 Directory.CreateDirectory(newWorlds);
                 F("SavePath")?.SetValue(null, target);
                 F("WorldPath")?.SetValue(null, newWorlds);
@@ -105,6 +107,7 @@ namespace UnifierTSL.Servers
             }
             catch (Exception ex)
             {
+                if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("UTSL_SAVE_PATH"))) throw;
                 System.Console.WriteLine("[SavePath] override failed: " + ex.Message);
             }
         }

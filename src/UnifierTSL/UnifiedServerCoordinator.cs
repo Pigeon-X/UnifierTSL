@@ -549,6 +549,10 @@ namespace UnifierTSL
                     buffer.checkBytes = false;
                     return;
                 }
+                if (client.Status != RemoteClient.ConnStatus.Active || client.Socket is null) {
+                    buffer.checkBytes = false;
+                    return;
+                }
                 int readPosition = 0;
                 int unreadLength = buffer.totalData;
                 try {
@@ -561,17 +565,18 @@ namespace UnifierTSL
                         }
 
                         if (unreadLength >= packetLength && packetLength != 0) {
+                            byte packetType = buffer.readBuffer[readPosition + 2];
                             CountReceivedData(clientIndex, (uint)packetLength, server);
 
                             try {
                                 NetPacketHandler.ProcessBytes(server, buffer, readPosition + 2, packetLength - 2);
                             }
                             catch (Exception exception) {
-                                server.Log.Warning($"ReceivePacket {buffer.readBuffer[readPosition + 2]} client {clientIndex}", ex: exception);
+                                server.Log.Warning($"ReceivePacket {packetType} client {clientIndex}", ex: exception);
                             }
 
-                            if (server.Main.dedServ && client.Status == RemoteClient.ConnStatus.PendingTermination) {
-                                client.ApproveTermination();
+                            if (server.Main.dedServ && client.Status != RemoteClient.ConnStatus.Active) {
+                                if (client.Status == RemoteClient.ConnStatus.PendingTermination) client.ApproveTermination();
                                 buffer.checkBytes = false;
                                 break;
                             }
@@ -649,21 +654,31 @@ namespace UnifierTSL
                             continue;
                         }
                         if (client.Status == RemoteClient.ConnStatus.Terminated) {
-                            // Preserve the player instance until disconnect synchronization and hooks have run.
-                            Player boundPlayer = server.Main.player[i];
-                            bool wasActive = boundPlayer is not null && boundPlayer.active;
+                            // Password/SSC handlers still own the message buffer until they
+                            // return. Do not clear their socket or recycle the slot mid-packet.
+                            // Skip busy clients instead of blocking all other worlds.
+                            var buffer = globalMsgBuffers[i];
+                            if (!Monitor.TryEnter(buffer)) continue;
+                            try {
+                                if (client.Status != RemoteClient.ConnStatus.Terminated ||
+                                    GetClientCurrentlyServer(i) != server) continue;
+                                // Preserve the player instance until disconnect synchronization and hooks have run.
+                                Player boundPlayer = server.Main.player[i];
+                                bool wasActive = boundPlayer is not null && boundPlayer.active;
 
-                            client.Reset(server);
-                            server.NetMessage.SyncDisconnectedPlayer(i);
+                                client.Reset(server);
+                                server.NetMessage.SyncDisconnectedPlayer(i);
 
-                            if (wasActive) {
-                                server.Player.Hooks.PlayerDisconnect(i);
+                                if (wasActive) {
+                                    server.Player.Hooks.PlayerDisconnect(i);
+                                }
+                                if (boundPlayer is not null) {
+                                    boundPlayer.active = false;
+                                }
+                                server.Main.player[i].active = false;
+                                SetClientCurrentlyServer(i, null);
                             }
-                            if (boundPlayer is not null) {
-                                boundPlayer.active = false;
-                            }
-                            server.Main.player[i].active = false;
-                            SetClientCurrentlyServer(i, null);
+                            finally { Monitor.Exit(buffer); }
                             continue;
                         }
                         if (client.IsConnected(server)) {
@@ -684,7 +699,13 @@ namespace UnifierTSL
                             continue;
                         }
                         if (client.Status == RemoteClient.ConnStatus.Terminated) {
-                            ResetUnboundClientState(client);
+                            var buffer = globalMsgBuffers[i];
+                            if (!Monitor.TryEnter(buffer)) continue;
+                            try {
+                                if (client.Status == RemoteClient.ConnStatus.Terminated && GetClientCurrentlyServer(i) == null)
+                                    ResetUnboundClientState(client);
+                            }
+                            finally { Monitor.Exit(buffer); }
                             continue;
                         }
                         if (client.IsConnected(PendingRoot)) {
@@ -846,12 +867,19 @@ namespace UnifierTSL
         }
 
         private static void OnConnectionAccepted(ISocket client, ListenerSession session) {
-            int id = FindNextEmptyClientSlot();
+            int id = -1;
+            for (int i = 0; i < Main.maxPlayers; i++) {
+                if (!IsFreeSlot(i) || !Monitor.TryEnter(globalMsgBuffers[i])) continue;
+                try {
+                    if (!IsFreeSlot(i)) continue;
+                    clientSenders[i].ResetDataForNewClient();
+                    pendingConnects[i].Reset(client);
+                    id = i;
+                    break;
+                }
+                finally { Monitor.Exit(globalMsgBuffers[i]); }
+            }
             if (id != -1) {
-                clientSenders[id].ResetDataForNewClient();
-                SetClientCurrentlyServer(id, null);
-                pendingConnects[id].Reset(client);
-
                 Logger.Info(
                     category: "ConnectionAccept",
                     message: GetParticularString("{0} is client IP address", $"Accepted connection: {client.GetRemoteAddress()}"));
@@ -874,20 +902,17 @@ namespace UnifierTSL
                     message: GetString("No more slots available, stopping listener"));
             }
         }
+        // Disconnected sockets are not available until normal cleanup has
+        // released their previous owner and completed all disconnect hooks.
+        private static bool IsFreeSlot(int i) =>
+            globalClients[i].Status == RemoteClient.ConnStatus.Free &&
+            globalClients[i].Socket is null && GetClientCurrentlyServer(i) is null;
+
         private static int FindNextEmptyClientSlot() {
-            for (int i = 0; i < Main.maxPlayers; i++) {
-                if (globalClients[i].Socket is null) {
-                    return i;
-                }
-            }
-            for (int i = 0; i < Main.maxPlayers; i++) {
-                if (!globalClients[i].IsConnected(PendingRoot)) {
-                    return i;
-                }
-            }
+            for (int i = 0; i < Main.maxPlayers; i++)
+                if (IsFreeSlot(i)) return i;
             return -1;
         }
-
         private static bool HasListeningWork() {
             return servers.Any(s => s.IsRunning) && GetClientSpace() > 0;
         }

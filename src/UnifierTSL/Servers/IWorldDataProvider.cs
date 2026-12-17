@@ -22,6 +22,8 @@ namespace UnifierTSL.Servers
                     server.Main.ActiveWorldFileData = server.WorldFile.GetAllMetadata(worldPath, false);
                 }
                 else {
+                    if (Environment.GetEnvironmentVariable("UTSL_REQUIRE_WORLD_FILES") == "1")
+                        throw new FileNotFoundException($"缺少已配置地图 {worldName}，禁止自动生成。", worldPath);
                     server.Main.autoGenFileLocation = worldPath;
                     server.Main.GameMode = difficulty;
                     server.Main.AutogenSeedName = seed;

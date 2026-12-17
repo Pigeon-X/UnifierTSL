@@ -1016,7 +1016,16 @@ namespace TShockAPI
             var tsPlayer = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
             var setting = TShock.Config.GlobalSettings;
-// #error TODO HandlePassword Logic
+            // This packet belongs to this login attempt even when a hook or
+            // password verification outlives the underlying connection.
+            args.HandleMode = PacketHandleMode.Cancel;
+            args.StopPropagation = true;
+            var connection = server.Netplay.Clients[tsPlayer.Index];
+            var socket = connection.Socket;
+            bool StillConnected() => socket != null && ReferenceEquals(connection.Socket, socket)
+                && connection.Status == RemoteClient.ConnStatus.Active
+                && UnifierTSL.UnifiedServerCoordinator.GetClientCurrentlyServer(tsPlayer.Index) == server;
+            if (!StillConnected()) return;
 
             if (DimensionTransfer.Live || !tsPlayer.RequiresPassword) {
                 args.HandleMode = PacketHandleMode.Cancel;
@@ -1034,7 +1043,9 @@ namespace TShockAPI
 
             var account = TShock.UserAccounts.GetUserAccountByName(tsPlayer.Name);
             if (account != null && !setting.DisableLoginBeforeJoin) {
-                if (account.VerifyPassword(password)) {
+                bool accepted = account.VerifyPassword(password);
+                if (!StillConnected()) return;
+                if (accepted) {
                     tsPlayer.RequiresPassword = false;
                     tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
                     if (server.Main.ServerSideCharacter && TShock.CharacterDB.IsSeededAppearanceMissing(tsPlayer.PlayerData)) {
@@ -1045,6 +1056,7 @@ namespace TShockAPI
                     if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
                         tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
 
+                    if (!StillConnected()) return;
                     server.NetMessage.SendData((int)PacketTypes.WorldInfo, tsPlayer.Index);
 
                     var group = TShock.Groups.GetGroupByName(account.Group);
@@ -1093,6 +1105,7 @@ namespace TShockAPI
                     TShock.Log.Warning("主城入服失败：角色账号密码错误。");
                     server.NetMessage.SendData((int)PacketTypes.Status, tsPlayer.Index, -1,
                         NetworkText.FromLiteral("角色账号密码错误。请用主城注册或修改后的密码，或清空手机服务器列表里保存的密码。"));
+                    if (!StillConnected()) return;
                     server.NetMessage.SendData((int)PacketTypes.Disconnect, tsPlayer.Index, -1,
                         NetworkText.FromKey("LegacyMultiplayer.1"));
                 }
@@ -1112,6 +1125,7 @@ namespace TShockAPI
                     if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
                         tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
 
+                    if (!StillConnected()) return;
                     server.NetMessage.SendData((int)PacketTypes.WorldInfo, tsPlayer.Index);
                     args.HandleMode = PacketHandleMode.Cancel;
                     args.StopPropagation = true;
