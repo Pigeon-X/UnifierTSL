@@ -1799,26 +1799,15 @@ namespace TShockAPI
             var tsPlayer = args.GetTSPlayer();
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            short id = args.Packet.NPCSlot;
-            //byte direction = args.Packet.HitDirection;
-            short damage = args.Packet.Damage;
-            //float knockback = args.Packet.Knockback;
-            //byte crit = (byte)(args.Packet.Crit ? 1 : 0);
-
-            if (id < 0 || id >= server.Main.npc.Length)
+            if (!GetDataHandlers.TryGetStrikeTarget(ref args, out int id))
             {
-                server.Log.Debug(GetString("Bouncer / OnNPCStrike rejected invalid NPC slot from {0}", tsPlayer.Name));
-                args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
                 return;
             }
 
             NPC npc = server.Main.npc[id];
-            if (!npc.active)
-            {
-                args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
-                return;
-            }
-
+            short damage = args.Packet.Damage;
             if (damage >= setting.MaxDamage && !tsPlayer.HasPermission(Permissions.ignoredamagecap))
             {
                 if (setting.KickOnDamageThresholdBroken)

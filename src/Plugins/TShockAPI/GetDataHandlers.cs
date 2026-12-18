@@ -828,33 +828,31 @@ namespace TShockAPI
             };
         }
 
+        // Terraria 329 packet 28 carries a byte slot and a byte generation. OTAPI.USP
+        // 1.2.1 exposes both as one signed short. Keep the original packet for vanilla.
+        internal static bool TryGetStrikeTarget(ref ReceivePacketEvent<StrikeNPC> args, out int id) {
+            var data = args.RawData;
+            id = -1;
+            if (data.Length != 11 || data[0] != (byte)PacketTypes.NpcStrike)
+                return false;
+
+            id = data[1];
+            var npcs = args.Server.Main.npc;
+            return id < Main.maxNPCs && id < npcs.Length &&
+                npcs[id] is { active: true } npc && npc.generation == data[2];
+        }
+
         private static void HandleNpcStrike(ref ReceivePacketEvent<StrikeNPC> args) {
+            if (!TryGetStrikeTarget(ref args, out int id)) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
+            }
+
             var tsPlayer = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
             var setting = TShock.Config.GetServerSettings(server.Name);
-
-            var id = args.Packet.NPCSlot;
-            var dmg = args.Packet.Damage;
-            var knockback = args.Packet.Knockback;
-            var direction = (byte)(args.Packet.HitDirection - 1);
-            var crit = args.Packet;
-
-            if (id < 0 || id >= server.Main.npc.Length) {
-                args.HandleMode = PacketHandleMode.Cancel;
-                args.StopPropagation = true;
-                return;
-            }
-
             var npc = server.Main.npc[id];
-            if (!npc.active) {
-                args.HandleMode = PacketHandleMode.Cancel;
-                args.StopPropagation = true;
-                return;
-            }
-
-            //if (OnNPCStrike(tsPlayer, args.Data, id, direction, dmg, knockback, crit))
-            //    { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
-
             if (npc.townNPC && !tsPlayer.HasPermission(Permissions.hurttownnpc)) {
                 tsPlayer.SendErrorMessage(GetString("You do not have permission to hurt Town NPCs."));
                 tsPlayer.SendData(PacketTypes.NpcUpdate, "", id);
