@@ -95,7 +95,12 @@ namespace UnifierTSL.Servers
                         continue;
                     }
                     LeashedEntity.SectionEntityList? section = LeashedEntity.BySection[x, y];
-                    section?.Sync(this, whoAmI);
+                    // Join sends a wider rectangle than the active area. A loaded tile section may
+                    // still contain a sleeping list from an earlier visit. RemoteClient notifies
+                    // LeashedEntity.SyncEntitiesInSection after ActiveSections activates it.
+                    if (section is { active: true }) {
+                        section.Sync(this, whoAmI);
+                    }
                 }
             }
         }
