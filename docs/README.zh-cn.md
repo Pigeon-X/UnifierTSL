@@ -142,7 +142,7 @@ UnifierTSL 把 [OTAPI Unified Server Process](https://github.com/CedaryCat/OTAPI
 |:--|:--|:--|
 | 目标框架 | `.NET 9.0` | `src/UnifierTSL/*.csproj` |
 | Terraria | `1.4.6.2` | 项目引用的 OTAPI.USP 包中的 `OTAPI.dll` |
-| OTAPI USP | `1.2.1-terraria.1.4.6.2` | `src/UnifierTSL/UnifierTSL.csproj` |
+| OTAPI USP | `1.2.2-terraria.1.4.6.2` | `src/UnifierTSL/UnifierTSL.csproj` |
 
 **Pigeon-X 1.4.6.2** 先按 [OTAPI 构建说明](https://github.com/Pigeon-X/OTAPI.UnifiedServerProcess/tree/main) 生成同级 `feed` 目录里的本地包。此版本在目标世界生成玩家后同步连接状态，提供无窗口控制台和 TShock 控制台命令接口。原版插件见 [UTSLServerPlugin](https://github.com/Pigeon-X/UTSLServerPlugin/tree/1.4.6.2)。
 

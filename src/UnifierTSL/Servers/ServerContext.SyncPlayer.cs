@@ -138,17 +138,8 @@ namespace UnifierTSL.Servers
             for (int i = 0; i < Terraria.Main.maxProjectiles; i++) {
                 Projectile projectile = Main.projectile[i];
                 if (projectile.active) {
-                    short projectileSlot = (short)projectile.key.Index;
-                    byte playerSlot = (byte)projectile.key.Spawner;
-                    SyncProjectile invalidation = new() {
-                        Position = projectile.position,
-                        Velocity = projectile.velocity,
-                        ProjType = 0,
-                        ProjSlot = projectileSlot,
-                        PlayerSlot = playerSlot,
-                    };
-                    sender.SendFixedPacket(in invalidation);
-                    sender.SendFixedPacket(new KillProjectile(projectileSlot, playerSlot));
+                    // Source projectiles were cleared on departure. Never synthesize a
+                    // type-zero projectile or kill a live key from the destination.
                     NetMessage.TrySendData(MessageID.SyncProjectile, whoAmI, -1, null, i);
                 }
             }

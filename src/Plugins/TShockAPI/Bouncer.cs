@@ -1521,22 +1521,21 @@ namespace TShockAPI
             var tsPlayer = args.GetTSPlayer();
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            short projectileSlot = args.Packet.ProjSlot;
-            byte playerSlot = args.Packet.PlayerSlot;
+            var key = (ProjectileKey)args.Packet.PackedKey;
+            int projectileSlot = key.Index;
+            int playerSlot = key.Spawner;
             Vector2 pos = args.Packet.Position;
             Vector2 vel = args.Packet.Velocity;
             short damage = args.Packet.Damage;
             short type = args.Packet.ProjType;
             Span<float> ai = [args.Packet.AI1, args.Packet.AI2, args.Packet.AI3];
 
-            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length)
+            if (playerSlot != tsPlayer.Index || projectileSlot >= Terraria.Main.maxProjectiles)
             {
                 server.Log.Debug(GetString("Bouncer / OnNewProjectile rejected invalid projectile key from {0}", tsPlayer.Name));
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
             }
-
-            ProjectileKey key = new(server, playerSlot, projectileSlot, server.Main.projectile[projectileSlot].key.Generation);
 
             if (type < 0 || type >= ProjectileID.Count)
             {
@@ -1546,7 +1545,14 @@ namespace TShockAPI
                 return;
             }
 
-            bool isNewProjectile = !server.Main.projectile[projectileSlot].active;
+            // Pryaxis/TShock 6.2.1: reject dig sync that bypasses normal build checks.
+            if (type is ProjectileID.PalworldMinionCattiva or ProjectileID.PalworldMinionTrustyCattiva && ai[0] == 3f)
+            {
+                args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
+                return;
+            }
+
+            bool isNewProjectile = !key.TryGetActive(server, out _);
 
             // Clients do send NaN values so we can't just kick them
             // See https://github.com/Pryaxis/TShock/issues/3076
@@ -1859,24 +1865,20 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
             var tsPlayer = args.GetTSPlayer();
 
-            short projectileSlot = args.Packet.ProjSlot;
-            byte playerSlot = args.Packet.PlayerSlot;
-            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length)
+            var key = (ProjectileKey)args.Packet.PackedKey;
+            int projectileSlot = key.Index;
+            int playerSlot = key.Spawner;
+            if (playerSlot != tsPlayer.Index || projectileSlot >= Terraria.Main.maxProjectiles)
             {
                 server.Log.Debug(GetString("Bouncer / OnProjectileKill rejected invalid projectile key from {0}", tsPlayer.Name));
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                 return;
             }
 
-            ProjectileKey key = server.Main.projectile[projectileSlot].key;
-            if (key.Spawner != playerSlot || key.Index != projectileSlot)
+            // An identity can be reused. Only the matching generation may be removed.
+            if (!key.TryGetActive(server, out var active) || active.owner != tsPlayer.Index)
             {
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
-                return;
-            }
-
-            if (!key.TryGetActive(server, out _))
-            {
                 return;
             }
 

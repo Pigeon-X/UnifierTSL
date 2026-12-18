@@ -1031,8 +1031,7 @@ namespace TShockAPI
                     return true;
                 }
                 PlayerData.CopyCharacter(this);
-                TShock.CharacterDB.InsertPlayerData(this);
-                return true;
+                return TShock.CharacterDB.InsertPlayerData(this);
             }
             catch (Exception e) {
                 server.Log.Error(e.Message);
@@ -1522,7 +1521,7 @@ namespace TShockAPI
         /// </summary>
         /// <param name="key">The projectile's stable identity.</param>
         public void RemoveProjectile(ProjectileKey key) {
-            MsgSender.SendFixedPacket(new KillProjectile((short)key.Index, (byte)key.Spawner));
+            MsgSender.SendFixedPacket(new KillProjectile { PackedKey = key, FinalPosition = new(float.NaN, float.NaN) });
         }
 
         /// <summary>Sends a tile square at a location with a given size.

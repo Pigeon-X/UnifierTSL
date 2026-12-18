@@ -141,7 +141,7 @@ The baseline values below come straight from project files and restored package 
 |:--|:--|:--|
 | Target framework | `.NET 9.0` | `src/UnifierTSL/*.csproj` |
 | Terraria | `1.4.6.2` | `OTAPI.dll` from the OTAPI USP package referenced by this project |
-| OTAPI USP | `1.2.1-terraria.1.4.6.2` | `src/UnifierTSL/UnifierTSL.csproj` |
+| OTAPI USP | `1.2.2-terraria.1.4.6.2` | `src/UnifierTSL/UnifierTSL.csproj` |
 
 **Pigeon-X 1.4.6.2** First [build the matching OTAPI package](https://github.com/Pigeon-X/OTAPI.UnifiedServerProcess/tree/main) into the sibling `feed` directory. This build synchronizes connected players after spawning in the destination world and exposes the headless console and TShock console command APIs for [UTSLServerPlugin](https://github.com/Pigeon-X/UTSLServerPlugin/tree/1.4.6.2).
 

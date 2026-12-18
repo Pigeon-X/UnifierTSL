@@ -246,9 +246,13 @@ namespace UnifierTSL.Events.Handlers
                 case MessageID.SyncItem: ProcessPacket_F<SyncItem>(in info); return;
                 case MessageID.SyncNPC: ProcessPacket_D<SyncNPC>(in info); return;
                 case MessageID.UnusedStrikeNPC: ProcessPacket_F<UnusedStrikeNPC>(in info); return;
-                case MessageID.SyncProjectile: ProcessPacket_F<SyncProjectile>(in info); return;
+                case MessageID.SyncProjectile:
+                    if (ProjectileFrame.IsSync(info.RawData)) ProcessPacket_F<SyncProjectile>(in info);
+                    return;
                 case MessageID.StrikeNPC: ProcessPacket_F<StrikeNPC>(in info); return;
-                case MessageID.KillProjectile: ProcessPacket_F<KillProjectile>(in info); return;
+                case MessageID.KillProjectile:
+                    if (info.RawData.Length == 13) ProcessPacket_F<KillProjectile>(in info);
+                    return;
                 case MessageID.PlayerPvP: ProcessPacket_F<PlayerPvP>(in info); return;
                 case MessageID.RequestChestOpen: ProcessPacket_F<RequestChestOpen>(in info); return;
                 case MessageID.SyncChestItem: ProcessPacket_F<SyncChestItem>(in info); return;

@@ -243,7 +243,9 @@ namespace TShockAPI
                 foreach (TSPlayer player in Players) {
                     // prevent null point exceptions
                     if (player != null && player.IsLoggedIn && !player.IsDisabledPendingTrashRemoval && player.GetCurrentServer() == server) {
-                        CharacterDB.InsertPlayerData(player);
+                        // Capture equipment, loadouts and banks on the owning world before persistence.
+                        if (player.State >= (int)ConnectionState.Complete && !player.SaveServerCharacter())
+                            server.Log.Error($"[SSC] Periodic save failed for account {player.Account.ID} in {server.Name}.");
                     }
                 }
                 data.LastSave = DateTime.UtcNow;

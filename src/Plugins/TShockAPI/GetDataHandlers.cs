@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
+using Terraria.DataStructures;
 using Terraria.Localization;
 using TrProtocol.Models;
 using TrProtocol.NetPackets;
@@ -797,10 +798,8 @@ namespace TShockAPI
         private static void HandleProjectileNew(ref ReceivePacketEvent<SyncProjectile> args) {
             var tsPlayer = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
-            var projectileSlot = args.Packet.ProjSlot;
-            var playerSlot = args.Packet.PlayerSlot;
-
-            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length) {
+            var key = (ProjectileKey)args.Packet.PackedKey;
+            if (key.Spawner != tsPlayer.Index || key.Index >= Terraria.Main.maxProjectiles) {
                 return;
             }
 
@@ -810,9 +809,7 @@ namespace TShockAPI
                     return;
                 }
 
-                var projectile = server.Main.projectile[projectileSlot];
-                var key = projectile.key;
-                if (!projectile.active || key.Index != projectileSlot || key.Spawner != playerSlot) {
+                if (!key.TryGetActive(server, out var projectile) || projectile.owner != tsPlayer.Index) {
                     return;
                 }
 
@@ -889,14 +886,9 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            var projectileSlot = args.Packet.ProjSlot;
-            var playerSlot = args.Packet.PlayerSlot;
-            if (playerSlot != tsPlayer.Index || projectileSlot < 0 || projectileSlot >= server.Main.projectile.Length) {
-                return;
-            }
-
-            var key = server.Main.projectile[projectileSlot].key;
-            if (key.Spawner != playerSlot || key.Index != projectileSlot || !key.TryGetActive(server, out var projectile)) {
+            var key = (ProjectileKey)args.Packet.PackedKey;
+            if (key.Spawner != tsPlayer.Index || key.Index >= Terraria.Main.maxProjectiles ||
+                !key.TryGetActive(server, out var projectile) || projectile.owner != tsPlayer.Index) {
                 return;
             }
 

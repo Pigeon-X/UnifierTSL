@@ -352,12 +352,8 @@ namespace TShockAPI.DB
 
             try {
                 using var db = _dbFactory();
-                if (!db.GetTable<Character>().Any(c => c.AccountId == player.Account.ID)) {
-                    db.Insert(character);
-                }
-                else {
-                    db.Update(character);
-                }
+                // Account is the primary key. Do not race a separate existence check during a map change.
+                db.InsertOrReplace(character);
                 return true;
             }
             catch (Exception ex) {
@@ -434,12 +430,8 @@ namespace TShockAPI.DB
 
             try {
                 using var db = _dbFactory();
-                if (!db.GetTable<Character>().Any(c => c.AccountId == player.Account.ID)) {
-                    db.Insert(character);
-                }
-                else {
-                    db.Update(character);
-                }
+                // Account is the primary key. Do not race a separate existence check during a map change.
+                db.InsertOrReplace(character);
                 return true;
             }
             catch (Exception ex) {
