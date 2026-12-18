@@ -79,6 +79,7 @@ namespace UnifierTSL.Performance
                 Main.gameMenu = false;
 
                 // Main server loop, runs until we're told to disconnect
+                long nextIdleWarning = 0;
                 while (!Netplay.Disconnect) {
 
                     // Time spent since the last frame started
@@ -114,8 +115,17 @@ namespace UnifierTSL.Performance
                         if (!anyConnections) {
                             try {
                                 server.Dispatcher.DrainIdleQueue();
+                                if (!Netplay.Disconnect && !server.hasRoutedConnections) {
+                                    UnifierApi.EventHub.Game.IdleUpdate.Invoke(new Events.Handlers.ServerEvent(server));
+                                }
                             }
-                            catch { /* 空闲保活绝不能让主循环挂掉 */ }
+                            catch (Exception ex) {
+                                long now = Environment.TickCount64;
+                                if (now >= nextIdleWarning) {
+                                    nextIdleWarning = now + 30000;
+                                    server.Log.Warning("IdleUpdate", ex: ex);
+                                }
+                            }
                         }
 
                         // Only bother running game logic if somebody's actually connected

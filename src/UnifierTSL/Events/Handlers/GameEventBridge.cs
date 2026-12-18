@@ -10,6 +10,10 @@ namespace UnifierTSL.Events.Handlers
     {
         public readonly ReadonlyEventNoCancelProvider<ServerEvent> GameInitialize = new();
         public readonly ReadonlyEventNoCancelProvider<ServerEvent> GamePostInitialize = new();
+        /// <summary>World-thread maintenance while no clients are routed here.
+        /// Raised after the idle dispatcher drain, never in addition to a normal game tick.
+        /// No game simulation or player updates are implied. Handlers must throttle their own work.</summary>
+        public readonly ReadonlyEventNoCancelProvider<ServerEvent> IdleUpdate = new();
         public readonly ReadonlyEventNoCancelProvider<ServerEvent> PreUpdate = new();
         public readonly ReadonlyEventNoCancelProvider<ServerEvent> PostUpdate = new();
         public readonly ReadonlyEventProvider<GameHardmodeTileUpdateEvent> GameHardmodeTileUpdate = new();
