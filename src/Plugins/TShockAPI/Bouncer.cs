@@ -3578,18 +3578,12 @@ namespace TShockAPI
             return orig(self, chest, whoAmI);
         }
 
-        internal void OnSecondUpdate()
+        internal static void PruneProjectiles(TSPlayer player)
         {
-            foreach (var player in TShock.Players)
+            var threshold = DateTime.Now.AddSeconds(-5);
+            lock (player.RecentlyCreatedProjectiles)
             {
-                if (player != null && player.TPlayer.whoAmI >= 0)
-                {
-                    var threshold = DateTime.Now.AddSeconds(-5);
-                    lock (player.RecentlyCreatedProjectiles)
-                    {
-                        player.RecentlyCreatedProjectiles.RemoveAll(s => s.CreatedAt <= threshold);
-                    }
-                }
+                player.RecentlyCreatedProjectiles.RemoveAll(s => s.CreatedAt <= threshold);
             }
         }
 

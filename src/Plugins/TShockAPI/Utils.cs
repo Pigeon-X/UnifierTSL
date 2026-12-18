@@ -704,20 +704,20 @@ namespace TShockAPI
                         continue;
                     }
 
-                    int numSeconds;
+                    long numSeconds;
                     switch (str[i])
                     {
                         case 's':
                             numSeconds = num;
                             break;
                         case 'm':
-                            numSeconds = num * 60;
+                            numSeconds = num * 60L;
                             break;
                         case 'h':
-                            numSeconds = num * 60 * 60;
+                            numSeconds = num * 3600L;
                             break;
                         case 'd':
-                            numSeconds = num * 60 * 60 * 24;
+                            numSeconds = num * 86400L;
                             break;
                         default:
                             return false;
@@ -725,16 +725,16 @@ namespace TShockAPI
 
                     if (numSeconds > 0)
                     {
-                        if (ulong.MaxValue - seconds < (uint)numSeconds)
+                        if (ulong.MaxValue - seconds < (ulong)numSeconds)
                         {
                             return false;
                         }
 
-                        seconds += (uint)numSeconds;
+                        seconds += (ulong)numSeconds;
                     }
-                    else if (seconds >= (uint)Math.Abs(numSeconds))
+                    else if (seconds >= (ulong)Math.Abs(numSeconds))
                     {
-                        seconds -= (uint)Math.Abs(numSeconds);
+                        seconds -= (ulong)Math.Abs(numSeconds);
                     }
                     else
                     {

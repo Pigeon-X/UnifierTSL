@@ -403,7 +403,7 @@ namespace TShockAPI
                     var previousGroup = tsPlayer.Group;
                     var previousAccount = tsPlayer.Account;
                     tsPlayer.Group = group;
-                    tsPlayer.tempGroup = null;
+                    tsPlayer.SetTemporaryGroup(null);
                     tsPlayer.Account = account;
                     tsPlayer.IsLoggedIn = !transfer;
                     tsPlayer.IsDisabledForSSC = false;
@@ -1064,7 +1064,7 @@ namespace TShockAPI
                     }
 
                     tsPlayer.Group = group;
-                    tsPlayer.tempGroup = null;
+                    tsPlayer.SetTemporaryGroup(null);
                     tsPlayer.Account = account;
                     tsPlayer.IsLoggedIn = true;
                     tsPlayer.IsDisabledForSSC = false;

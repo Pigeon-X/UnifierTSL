@@ -55,6 +55,8 @@ namespace TShockAPI
             UnifierApi.EventHub.Coordinator.Started.Register(OnPostInit, HandlerPriority.Normal);
             UnifierApi.EventHub.Coordinator.ServerCheckPlayerCanJoinIn.Register(OnCheckJoinIn, HandlerPriority.Higher + 1);
             UnifierApi.EventHub.Coordinator.JoinServer.Register(OnJoinServer, HandlerPriority.Higher + 1);
+            UnifierApi.EventHub.Coordinator.PostServerTransfer.Register(OnTransfer, HandlerPriority.Higher + 1);
+            TShock.DisposingEvent += () => UnifierApi.EventHub.Coordinator.PostServerTransfer.UnRegister(OnTransfer);
             On.Terraria.Main.Update += OnUpdate;
             On.OTAPI.HooksSystemContext.WorldGenSystemContext.InvokeHardmodeTileUpdate += OnHardUpdate;
             On.Terraria.WorldGenSystemContext.StartHardmode += OnStartHardMode;
@@ -226,10 +228,26 @@ namespace TShockAPI
             TShock.Players[args.Content.Who].ReceivedInfo = true;
         }
 
+        private static void OnTransfer(ref ReadonlyNoCancelEventArgs<PostServerTransferEvent> args) {
+            Players[args.Content.Who]?.CancelWorldCommands();
+        }
+
+        internal static bool OwnsActivePlayer(ServerContext server, TSPlayer player) =>
+            player.GetCurrentServer() == server && player.Active;
+
         /// <summary>OnUpdate - Called when ever the server ticks.</summary>
         /// <param name="args">args - EventArgs args</param>
         static void OnUpdate(ServerContext server) {
             var data = server.GetExtension<TSServerData>();
+            long now = Environment.TickCount64;
+            foreach (var player in Players) {
+                if (player == null || !player.HasTimedCommands || !OwnsActivePlayer(server, player)) continue;
+                try { player.UpdateTimedCommands(server, now); }
+                catch (Exception error) {
+                    player.CancelWorldCommands();
+                    server.Log.Error($"Timed command failed for slot {player.Index}: {error}");
+                }
+            }
 
             //if (Backups.IsBackupTime(server))
             //    Backups.Backup(server);
@@ -271,7 +289,8 @@ namespace TShockAPI
             }
 
             foreach (TSPlayer player in Players) {
-                if (player != null && player.Active) {
+                if (player != null && OwnsActivePlayer(server, player)) {
+                    Bouncer.PruneProjectiles(player);
                     if (player.TilesDestroyed != null) {
                         if (player.TileKillThreshold >= setting.TileKillThreshold) {
                             player.Disable(GetString("Reached TileKill threshold."), flags);
@@ -393,7 +412,6 @@ namespace TShockAPI
                     }
                 }
             }
-            TShock.Bouncer.OnSecondUpdate();
             UnifierApi.UpdateTitle();
         }
 
@@ -540,6 +558,7 @@ namespace TShockAPI
                 return;
             }
             Players[who] = null;
+            tsplr.CancelTimedCommands();
             var server = tsplr.GetCurrentServer();
             if (server is null) {
                 return;
@@ -574,10 +593,6 @@ namespace TShockAPI
                 if (settings.RememberLeavePos && !tsplr.LoginHarassed) {
                     RememberedPos.InsertLeavePos(server.Main.worldID.ToString(), tsplr.Name, tsplr.IP, (int)(tsplr.X / 16), (int)(tsplr.Y / 16));
                 }
-
-                if (tsplr.tempGroupTimer != null) {
-                    tsplr.tempGroupTimer.Stop();
-                }
             }
 
             tsplr.FinishedHandshake = false;
@@ -589,8 +604,8 @@ namespace TShockAPI
 
             // If this is the last player online, update the console title and save the world if needed
             if (Utils.GetActivePlayerCount() == 0) {
-                if (settings.SaveWorldOnLastPlayerExit)
-                    SaveManager.SaveWorld(server);
+                if (settings.SaveWorldOnLastPlayerExit && !SaveManager.TrySaveWorld(server))
+                    server.Log.Error(GetString("World save failed"));
                 UnifierApi.UpdateTitle(empty: true);
             }
         }

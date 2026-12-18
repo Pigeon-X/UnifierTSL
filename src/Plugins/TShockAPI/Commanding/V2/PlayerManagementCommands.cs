@@ -8,7 +8,6 @@ using UnifierTSL.Surface.Prompting;
 using UnifierTSL.Surface.Prompting.Semantics;
 using UnifierTSL.Commanding;
 using UnifierTSL.Logging;
-using Timer = System.Timers.Timer;
 
 namespace TShockAPI.Commanding.V2
 {
@@ -46,7 +45,7 @@ namespace TShockAPI.Commanding.V2
                 InvalidTokenBehavior = InvalidTokenBehavior.UseDefault,
                 OutOfRangeBehavior = OutOfRangeBehavior.UseDefault)]
             int seconds = 0) {
-            new Thread(target.Whoopie).Start(seconds);
+            target.Whoopie(seconds);
 
             var builder = CommandOutcome.SuccessBuilder(GetString("Annoying {0} for {1} seconds.", target.Name, seconds));
             if (!context.Silent) {
@@ -420,20 +419,17 @@ namespace TShockAPI.Commanding.V2
             [TSPlayerRef(nameof(TargetInvalidPlayerMessage), MultipleMatchDisplay = TSPlayerMatchDisplay.AccountNameOrName)] TSPlayer target,
             [GroupRef(nameof(GroupInvalidGroupMessage))] Group group,
             string duration = "") {
+            ulong seconds = 0;
             if (!string.IsNullOrWhiteSpace(duration)) {
-                if (!Utils.TryParseTime(duration, out ulong seconds)) {
+                if (!Utils.TryParseTime(duration, out seconds) || seconds == 0 || seconds > int.MaxValue) {
                     return CommandOutcome.InfoLines([
                         GetString("Invalid time string! Proper format: _d_h_m_s, with at least one time specifier."),
                         GetString("For example, 1d and 10h-30m+2m are both valid time strings, but 2 is not."),
                     ]);
                 }
-
-                target.tempGroupTimer = new Timer(seconds * 1000d);
-                target.tempGroupTimer.Elapsed += target.TempGroupTimerElapsed;
-                target.tempGroupTimer.Start();
             }
 
-            target.tempGroup = group;
+            target.SetTemporaryGroup(group, (int)seconds);
 
             var builder = CommandOutcome.SuccessBuilder(
                 string.IsNullOrWhiteSpace(duration)

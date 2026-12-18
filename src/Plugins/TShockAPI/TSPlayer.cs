@@ -240,11 +240,7 @@ namespace TShockAPI
         /// The player's group.
         /// </summary>
         public Group Group {
-            get {
-                if (tempGroup != null)
-                    return tempGroup;
-                return group;
-            }
+            get => EffectiveTemporaryGroup ?? group;
             set { group = value; }
         }
 
@@ -253,7 +249,8 @@ namespace TShockAPI
         /// </summary>
         public Group? tempGroup = null;
 
-        public Timer tempGroupTimer;
+        // Kept for already compiled plugins. Built-in commands do not create timers.
+        public Timer? tempGroupTimer;
 
         private Group group;
 
@@ -1320,10 +1317,7 @@ namespace TShockAPI
 
             PlayerData = new PlayerData();
             Group = TShock.Groups.GetGroupByName(GetCurrentSettings().DefaultGuestGroupName);
-            tempGroup = null;
-            if (tempGroupTimer != null) {
-                tempGroupTimer.Stop();
-            }
+            CancelTimedCommands();
             Account = null;
             IsLoggedIn = false;
         }
@@ -1371,11 +1365,13 @@ namespace TShockAPI
         /// <param name="sender"></param>
         /// <param name="args"></param>
         public void TempGroupTimerElapsed(object sender, ElapsedEventArgs args) {
-            SendWarningMessage(GetString("Your temporary group access has expired."));
-
-            tempGroup = null;
-            if (sender != null) {
-                ((Timer)sender).Stop();
+            // A third-party legacy timer may only signal its own grant. The world sends the notice.
+            if (sender is not Timer timer) return;
+            timer.Stop();
+            lock (commandSync) {
+                if (!ReferenceEquals(timer, tempGroupTimer)) return;
+                tempGroupTimer = null;
+                if (tempGroup != null) grant = new(tempGroup, Environment.TickCount64);
             }
         }
 
@@ -2095,13 +2091,8 @@ namespace TShockAPI
         /// </summary>
         /// <param name="time">The</param>
         public virtual void Whoopie(object time) {
-            var time2 = (int)time;
-            var launch = DateTime.UtcNow;
-            var startname = Name;
-            while ((DateTime.UtcNow - launch).TotalSeconds < time2 && startname == Name) {
-                SendData(PacketTypes.NpcSpecial, number: Index, number2: 2f);
-                Thread.Sleep(50);
-            }
+            if (time is int seconds && seconds > 0 && GetCurrentServer() is { } server)
+                effect = new(server, Environment.TickCount64 + seconds * 1000L);
         }
 
         /// <summary>
@@ -2226,10 +2217,7 @@ namespace TShockAPI
             if (hookResult != PermissionHookResult.Unhandled)
                 return hookResult == PermissionHookResult.Granted;
 
-            if (tempGroup != null)
-                return tempGroup.HasPermission(permission);
-            else
-                return Group.HasPermission(permission);
+            return Group.HasPermission(permission);
         }
 
         /// <summary>

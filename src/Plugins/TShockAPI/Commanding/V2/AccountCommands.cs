@@ -187,7 +187,7 @@ namespace TShockAPI.Commanding.V2
                 }
 
                 tsPlayer.Group = validatedGroup;
-                tsPlayer.tempGroup = null;
+                tsPlayer.SetTemporaryGroup(null);
                 tsPlayer.Account = account;
                 tsPlayer.IsLoggedIn = true;
                 tsPlayer.IsDisabledForSSC = false;

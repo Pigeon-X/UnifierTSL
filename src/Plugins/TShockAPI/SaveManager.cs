@@ -25,14 +25,9 @@ namespace TShockAPI
     public static class SaveManager
     {
 
-        private static readonly Channel<SaveTask?> _channel;
-        private static readonly Task _saveWorkerTask;
-        private static volatile bool _isSaving;
+        private static readonly WorldSaveQueue<SaveTask> saves = new(Save, ReportFailure);
 
         static SaveManager() {
-            _channel = Channel.CreateUnbounded<SaveTask?>();
-            _saveWorkerTask = Task.Run(SaveWorkerAsync);
-
             On.Terraria.IO.WorldFileSystemContext._SaveWorld += OnSaveWorld;
             TShock.DisposingEvent += Dispose;
         }
@@ -51,9 +46,7 @@ namespace TShockAPI
         }
 
         private static void Dispose() {
-            _channel.Writer.TryWrite(null); // Signal exit
-            _saveWorkerTask.Wait();
-
+            saves.Dispose();
             On.Terraria.IO.WorldFileSystemContext._SaveWorld -= OnSaveWorld;
         }
 
@@ -71,48 +64,25 @@ namespace TShockAPI
         }
 
         public static void SaveWorld(ServerContext server, bool wait = true, bool resetTime = false, bool direct = false) {
-            var task = new SaveTask(server, resetTime, direct);
-            _channel.Writer.TryWrite(task);
-
-            if (wait) {
-                while (_channel.Reader.Count > 0 || _isSaving) {
-                    Thread.Sleep(50);
-                }
-            }
+            if (!TrySaveWorld(server, wait, resetTime, direct))
+                throw new IOException($"World save was rejected or failed for {server.Name}.");
         }
 
-        static async Task SaveWorkerAsync() {
-            await foreach (var task in _channel.Reader.ReadAllAsync()) {
-                if (task == null)
-                    break;
+        internal static bool TrySaveWorld(ServerContext server, bool wait = true, bool resetTime = false, bool direct = false)
+            => saves.Submit(new(server, resetTime, direct), wait);
 
-                var server = task.Server;
-                try {
-                    _isSaving = true;
+        private static void Save(SaveTask task) {
+            var server = task.Server;
+            if (task.Direct) OnSaveWorld(server);
+            server.WorldFile.SaveWorld(task.ResetTime);
+            if (TShock.Config.GetServerSettings(server.Name).AnnounceSave)
+                Utils.Broadcast(server, GetString("World saved."), Color.Yellow);
+            server.Log.Info(GetString("World saved at ({0})", server.Main.worldPathName));
+        }
 
-                    if (task.Direct) {
-                        OnSaveWorld(server);
-                        server.WorldFile.SaveWorld(task.ResetTime);
-                    }
-                    else {
-                        server.WorldFile.SaveWorld(task.ResetTime);
-                    }
-
-                    var setting = TShock.Config.GetServerSettings(server.Name);
-
-                    if (setting.AnnounceSave)
-                        Utils.Broadcast(server, GetString("World saved."), Color.Yellow);
-
-                    server.Log.Info(GetString("World saved at ({0})", server.Main.worldPathName));
-                }
-                catch (Exception e) {
-                    server.Log.Error(GetString("World save failed"));
-                    server.Log.Error(e.ToString());
-                }
-                finally {
-                    _isSaving = false;
-                }
-            }
+        private static void ReportFailure(SaveTask task, Exception error) {
+            task.Server.Log.Error(GetString("World save failed"));
+            task.Server.Log.Error(error.ToString());
         }
 
         record SaveTask(ServerContext Server, bool ResetTime, bool Direct)
@@ -120,6 +90,59 @@ namespace TShockAPI
             public override string ToString() {
                 return GetString("ResetTime {0}, Direct {1}", ResetTime, Direct);
             }
+        }
+    }
+
+    // Single existing storage worker. Completing the writer rejects late requests and drains
+    // accepted saves. No polling, global busy flag or per-save background job.
+    internal sealed class WorldSaveQueue<T> : IDisposable
+    {
+        private readonly Channel<Request> channel = Channel.CreateUnbounded<Request>(
+            new UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = false });
+        private readonly Task worker;
+
+        public WorldSaveQueue(Action<T> save, Action<T, Exception> report) {
+            worker = DrainAsync(save, report);
+        }
+
+        public bool Submit(T item, bool wait) {
+            var request = new Request(item);
+            if (!channel.Writer.TryWrite(request)) return false;
+            if (!wait) return true;
+            lock (request) {
+                while (request.Success == null) Monitor.Wait(request);
+                return request.Success.Value;
+            }
+        }
+
+        private async Task DrainAsync(Action<T> save, Action<T, Exception> report) {
+            await foreach (var request in channel.Reader.ReadAllAsync().ConfigureAwait(false)) {
+                bool success = false;
+                try {
+                    save(request.Item);
+                    success = true;
+                }
+                catch (Exception error) {
+                    try { report(request.Item, error); }
+                    catch (Exception loggingError) { System.Diagnostics.Trace.TraceError(loggingError.ToString()); }
+                }
+                finally {
+                    lock (request) {
+                        request.Success = success;
+                        Monitor.PulseAll(request);
+                    }
+                }
+            }
+        }
+
+        public void Dispose() {
+            channel.Writer.TryComplete();
+            worker.GetAwaiter().GetResult();
+        }
+
+        private sealed class Request(T item) {
+            public readonly T Item = item;
+            public bool? Success;
         }
     }
 }

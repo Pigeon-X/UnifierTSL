@@ -872,7 +872,8 @@ namespace TShockAPI
             var serverName = args.Parameters["server"];
             if (string.IsNullOrWhiteSpace(serverName)) {
                 foreach (var server in UnifiedServerCoordinator.Servers.Where(s => s.IsRunning)) {
-                    SaveManager.SaveWorld(server);
+                    if (!SaveManager.TrySaveWorld(server))
+                        return RestError($"World save failed: {server.Name}", "500");
                 }
             }
             else {
@@ -880,7 +881,8 @@ namespace TShockAPI
                 if (server == null) {
                     return RestResponse($"Server {serverName} was not found.");
                 }
-                SaveManager.SaveWorld(server);
+                if (!SaveManager.TrySaveWorld(server))
+                    return RestError($"World save failed: {server.Name}", "500");
             }
 
             return RestResponse("World saved");

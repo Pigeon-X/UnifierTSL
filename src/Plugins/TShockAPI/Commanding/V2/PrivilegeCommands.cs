@@ -1,7 +1,6 @@
 using UnifierTSL.Commanding;
 using UnifierTSL.Commanding.Composition;
 using UnifierTSL.Logging;
-using Timer = System.Timers.Timer;
 
 namespace TShockAPI.Commanding.V2
 {
@@ -41,7 +40,7 @@ namespace TShockAPI.Commanding.V2
                     .Build();
             }
 
-            if (tsPlayer.IsLoggedIn && tsPlayer.tempGroup == null) {
+            if (tsPlayer.IsLoggedIn && tsPlayer.EffectiveTemporaryGroup == null) {
                 FileTools.CreateFile(Path.Combine(TShock.SavePath, "setup.lock"));
                 File.Delete(Path.Combine(TShock.SavePath, "setup-code.txt"));
                 TShock.SetupToken = 0;
@@ -66,7 +65,7 @@ namespace TShockAPI.Commanding.V2
             }
 
             if (tsPlayer.Group.Name != "superadmin") {
-                tsPlayer.tempGroup = new SuperAdminGroup();
+                tsPlayer.SetTemporaryGroup(new SuperAdminGroup());
             }
 
             return CommandOutcome.InfoBuilder(GetString("Temporary system access has been given to you, so you can run one command."))
@@ -92,17 +91,13 @@ namespace TShockAPI.Commanding.V2
         [TShockCommand(nameof(Permissions.su), PlayerScope = true)]
         public static CommandOutcome Execute([FromAmbientContext] TSExecutionContext context) {
             var tsPlayer = context.Player!;
-            if (tsPlayer.tempGroup != null) {
-                tsPlayer.tempGroup = null;
-                tsPlayer.tempGroupTimer?.Stop();
+            if (tsPlayer.EffectiveTemporaryGroup != null) {
+                tsPlayer.SetTemporaryGroup(null);
 
                 return CommandOutcome.Success(GetString("Your previous permission set has been restored."));
             }
 
-            tsPlayer.tempGroup = new SuperAdminGroup();
-            tsPlayer.tempGroupTimer = new Timer(600 * 1000d);
-            tsPlayer.tempGroupTimer.Elapsed += tsPlayer.TempGroupTimerElapsed;
-            tsPlayer.tempGroupTimer.Start();
+            tsPlayer.SetTemporaryGroup(new SuperAdminGroup(), 600);
             return CommandOutcome.Success(GetString("Your account has been elevated to superadmin for 10 minutes."));
         }
 
@@ -125,7 +120,9 @@ namespace TShockAPI.Commanding.V2
 
             var nestedCommand = command.Trim();
             var tsPlayer = context.Player!;
-            tsPlayer.tempGroup = new SuperAdminGroup();
+            var previous = tsPlayer.EffectiveTemporaryGroup;
+            var elevation = new SuperAdminGroup();
+            tsPlayer.tempGroup = elevation;
             try {
                 var request = TSCommandBridge.CreateDispatchRequest(
                     context.Executor,
@@ -149,7 +146,7 @@ namespace TShockAPI.Commanding.V2
                 }
             }
             finally {
-                tsPlayer.tempGroup = null;
+                if (ReferenceEquals(tsPlayer.tempGroup, elevation)) tsPlayer.tempGroup = previous;
             }
 
             return CommandOutcome.Empty;

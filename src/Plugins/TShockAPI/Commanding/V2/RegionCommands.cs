@@ -458,7 +458,7 @@ namespace TShockAPI.Commanding.V2
                     return CommandOutcome.Error(GetString("You must use this command in-game."));
                 }
 
-                ShowRegionBoundaries(server, context.Player, region.Area);
+                context.Player.RequestRegionPreview(server, region.Area);
             }
 
             var lines = BuildRegionInfoLines(region);
@@ -531,36 +531,6 @@ namespace TShockAPI.Commanding.V2
                 TSRegionResizeDirection.Left => 3,
                 _ => -1,
             };
-        }
-
-        private static void ShowRegionBoundaries(ServerContext server, TSPlayer player, Rectangle regionArea) {
-            foreach (var boundaryPoint in Utils.EnumerateRegionBoundaries(regionArea)) {
-                if (((boundaryPoint.X + boundaryPoint.Y) & 1) != 0) {
-                    continue;
-                }
-
-                var tile = server.Main.tile[boundaryPoint.X, boundaryPoint.Y];
-                var oldWireState = tile.wire();
-                tile.wire(true);
-
-                try {
-                    player.SendTileSquareCentered(boundaryPoint.X, boundaryPoint.Y, 1);
-                }
-                finally {
-                    tile.wire(oldWireState);
-                }
-            }
-
-            Timer boundaryHideTimer = null!;
-            boundaryHideTimer = new Timer(_ => {
-                foreach (var boundaryPoint in Utils.EnumerateRegionBoundaries(regionArea)) {
-                    if (((boundaryPoint.X + boundaryPoint.Y) & 1) == 0) {
-                        player.SendTileSquareCentered(boundaryPoint.X, boundaryPoint.Y, 1);
-                    }
-                }
-
-                boundaryHideTimer.Dispose();
-            }, null, 5000, Timeout.Infinite);
         }
 
         private sealed class RegionHelpPageSource : IPageRefSource<RegionHelpPageSource>
