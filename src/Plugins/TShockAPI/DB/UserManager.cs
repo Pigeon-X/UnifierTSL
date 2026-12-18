@@ -14,7 +14,7 @@ using TShockAPI.Hooks;
 
 namespace TShockAPI.DB
 {
-    public class UserAccountManager
+    public partial class UserAccountManager
     {
         [Table("Users")]
         class UserTable

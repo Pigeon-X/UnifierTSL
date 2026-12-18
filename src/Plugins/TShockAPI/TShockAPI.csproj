@@ -9,8 +9,8 @@
 		<!-- Parallel mainline sync baseline tracking -->
 		<MainlineSyncRepo>https://github.com/Pryaxis/TShock.git</MainlineSyncRepo>
 		<MainlineSyncBranch>general-devel</MainlineSyncBranch>
-		<MainlineSyncCommit>b41bd4b7e4c76a5e0c532df394ba488378f12be6</MainlineSyncCommit>
-		<MainlineVersion>6.1.0</MainlineVersion>
+		<MainlineSyncCommit>eb3f5d8fda8fee5ce60a8b44d22240b2585f21e5</MainlineSyncCommit>
+		<MainlineVersion>6.2.1</MainlineVersion>
 
 		<!-- Packaging and identity: this is the UnifierTSL migration package, not upstream's official package -->
 		<GeneratePackageOnBuild>false</GeneratePackageOnBuild>

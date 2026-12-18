@@ -1016,6 +1016,13 @@ namespace TShockAPI
             }
         }
 
+        public bool CanSkipRespawnTimer() {
+            var server = GetCurrentServer();
+            return MainlineRules.AllowEarlyRespawn(TPlayer.ghost, TPlayer.pvpDeath,
+                TPlayer.NearAnyNPCsThatBlockRespawn(server), TPlayer.AnyBossHindersRespawnTime(server),
+                server.Main.snowMoon || server.Main.pumpkinMoon || server.DD2Event.Ongoing);
+        }
+
         /// <summary>
         /// Saves the player's inventory to SSC
         /// </summary>

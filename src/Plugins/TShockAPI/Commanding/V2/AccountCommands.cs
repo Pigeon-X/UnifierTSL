@@ -159,8 +159,9 @@ namespace TShockAPI.Commanding.V2
 
                 var authenticated = account.VerifyPassword(password)
                     || (usingUuid && !DimensionTransfer.Enabled
-                        && account.UUID == tsPlayer.UUID
-                        && !TShock.Config.GlobalSettings.DisableUUIDLogin
+                        && TShock.UserAccounts.IsVerifiedDevice(account, tsPlayer.UUID)
+                        && MainlineRules.AllowUuid(account.Group, TShock.Config.GlobalSettings.DisableUUIDLogin,
+                            TShock.Config.GlobalSettings.DisableSuperAdminUUIDLogin)
                         && !string.IsNullOrWhiteSpace(tsPlayer.UUID));
                 if (!authenticated) {
                     tsPlayer.LoginAttempts++;
@@ -219,7 +220,9 @@ namespace TShockAPI.Commanding.V2
                     tsPlayer.LoginHarassed = false;
                 }
 
-                TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
+                // Auto-enrollment also calls ExecutePassword. Only the join prompt can remember a device.
+                if (!usingUuid)
+                    TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
                 PlayerHooks.OnPlayerPostLogin(tsPlayer);
                 return CommandOutcome.SuccessBuilder(GetString("Authenticated as {0} successfully.", account.Name))
                     .AddLog(LogLevel.Info, GetString("{0} authenticated successfully as user: {1}.", context.Executor.Name, account.Name))

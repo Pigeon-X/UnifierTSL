@@ -977,10 +977,11 @@ namespace TShockAPI
                                                            && tsPlayer.TPlayer.mount.Type != MountID.Drill
                                                            && tsPlayer.TPlayer.mount.Type != MountID.DiggingMoleMinecart)
                     {
-                        if (tsPlayer.TPlayer.ownedProjectileCounts[ProjectileID.PalworldDigtoise] > 0)
+                        if (tsPlayer.TPlayer.ownedProjectileCounts[ProjectileID.PalworldDigtoise] > 0 ||
+                            tsPlayer.TPlayer.ownedProjectileCounts[ProjectileID.PalworldTrustyDigtoise] > 0)
                         {
                             var digtoiseProjectile = server.Main.projectile
-                                .FirstOrDefault(p => p is { active: true, type: ProjectileID.PalworldDigtoise } && p.owner == tsPlayer.Index);
+                                .FirstOrDefault(p => p is { active: true, type: ProjectileID.PalworldDigtoise or ProjectileID.PalworldTrustyDigtoise } && p.owner == tsPlayer.Index);
 
                             // Digtoise starts digging.
                             if (digtoiseProjectile?.ai[0] is 1f or 2f or 3f && digtoiseProjectile.ai[1] > 40f)
@@ -1442,7 +1443,7 @@ namespace TShockAPI
 
             if (type == 0)
             {
-                if (!tsPlayer.IsInRange((int)(server.Main.item[id].position.X / 16f), (int)(server.Main.item[id].position.Y / 16f)))
+                if (id == Main.maxItems || !tsPlayer.IsInRange((int)(server.Main.item[id].position.X / 16f), (int)(server.Main.item[id].position.Y / 16f)))
                 {
                     // Causes item duplications. Will be re added if necessary
                     //tsPlayer.SendData(PacketTypes.ItemDrop, "", id);
@@ -1463,7 +1464,7 @@ namespace TShockAPI
             }
 
             // stop the client from changing the item type of a drop
-            if (server.Main.item[id].active && server.Main.item[id].type != type &&
+            if (id < Main.maxItems && server.Main.item[id].active && server.Main.item[id].type != type &&
                 !(server.Main.item[id].type == ItemID.EmptyBucket && type == ItemID.WaterBucket)) // Empty bucket turns into Water Bucket on rainy days.
             {
                 server.Log.Debug(GetString("Bouncer / OnItemDrop rejected from item drop check from {0}", tsPlayer.Name));
@@ -1552,7 +1553,7 @@ namespace TShockAPI
                 return;
             }
 
-            bool isNewProjectile = !key.TryGetActive(server, out _);
+            bool isNewProjectile = !key.TryGetActive(server, out var previous);
 
             // Clients do send NaN values so we can't just kick them
             // See https://github.com/Pryaxis/TShock/issues/3076
@@ -1625,26 +1626,28 @@ namespace TShockAPI
                     return;
                 }
 
-                int boltIndex;
-                lock (tsPlayer.RecentlyCreatedProjectiles)
-                {
-                    boltIndex = tsPlayer.RecentlyCreatedProjectiles.FindIndex(p =>
-                        p.Type == ProjectileID.PortalGunBolt &&
-                        !p.Killed &&
-                        p.Key.TryGetActive(server, out _));
-                    if (boltIndex >= 0)
+                if (MainlineRules.NeedsPortalBolt(!isNewProjectile, previous?.type == ProjectileID.PortalGunGate)) {
+                    int boltIndex;
+                    lock (tsPlayer.RecentlyCreatedProjectiles)
                     {
-                        var bolt = tsPlayer.RecentlyCreatedProjectiles[boltIndex];
-                        bolt.Killed = true;
-                        tsPlayer.RecentlyCreatedProjectiles[boltIndex] = bolt;
+                        boltIndex = tsPlayer.RecentlyCreatedProjectiles.FindIndex(p =>
+                            p.Type == ProjectileID.PortalGunBolt &&
+                            !p.Killed &&
+                            p.Key.TryGetActive(server, out _));
+                        if (boltIndex >= 0)
+                        {
+                            var bolt = tsPlayer.RecentlyCreatedProjectiles[boltIndex];
+                            bolt.Killed = true;
+                            tsPlayer.RecentlyCreatedProjectiles[boltIndex] = bolt;
+                        }
                     }
-                }
-                if (boltIndex < 0)
-                {
-                    server.Log.Debug(GetString("Bouncer / OnNewProjectile rejected from portal gate from {0} (missing active Portal Gun bolt)", tsPlayer.Name));
-                    tsPlayer.RemoveProjectile(key);
-                    args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
-                    return;
+                    if (boltIndex < 0)
+                    {
+                        server.Log.Debug(GetString("Bouncer / OnNewProjectile rejected from portal gate from {0} (missing active Portal Gun bolt)", tsPlayer.Name));
+                        tsPlayer.RemoveProjectile(key);
+                        args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
+                        return;
+                    }
                 }
             }
 
@@ -1790,7 +1793,9 @@ namespace TShockAPI
                 || type == ProjectileID.StickyDynamite
                 || type == ProjectileID.BombFish
                 || type == ProjectileID.ScarabBomb
-                || type == ProjectileID.DirtBomb))
+                || type == ProjectileID.DirtBomb
+                || type == ProjectileID.SuperBomb
+                || type == ProjectileID.SuperStickyBomb))
             {
                 //  Denotes that the player has recently set a fuse - used for cheat detection.
                 tsPlayer.RecentFuse = 10;
@@ -2659,7 +2664,7 @@ namespace TShockAPI
 
             // if released npc not from its item (from crafted packet)
             // e.g. using bunny item to release golden bunny
-            if (tsPlayer.TPlayer.lastVisualizedSelectedItem.makeNPC != type || tsPlayer.TPlayer.lastVisualizedSelectedItem.placeStyle != style)
+            if (tsPlayer.SelectedItem.makeNPC != type || tsPlayer.SelectedItem.placeStyle != style)
             {
                 // If the critter is an Explosive Bunny, check if we've recently created an Explosive Bunny projectile.
                 // If we have, check if the critter we are trying to create is within range of the projectile
@@ -2765,13 +2770,10 @@ namespace TShockAPI
                 return;
             }
 
-            if (tsPlayer.SelectedItem.type is ItemID.RubblemakerSmall or ItemID.RubblemakerMedium or ItemID.RubblemakerLarge)
+            if (tsPlayer.SelectedItem.type == ItemID.AcornAxe)
             {
-                if (type != TileID.LargePilesEcho && type != TileID.LargePiles2Echo && type != TileID.SmallPiles2x1Echo &&
-                    type != TileID.SmallPiles1x1Echo && type != TileID.PlantDetritus3x2Echo && type != TileID.PlantDetritus2x2Echo)
+                if (type != TileID.Saplings)
                 {
-                    server.Log.Debug(GetString("Bouncer / OnPlaceObject rejected rubblemaker I can't believe it's not rubble! from {0}",
-                        tsPlayer.Name));
                     tsPlayer.SendTileSquareCentered(x, y, 4);
                     args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
                     return;

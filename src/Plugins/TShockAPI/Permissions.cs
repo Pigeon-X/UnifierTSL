@@ -32,6 +32,9 @@ namespace TShockAPI
 	/// <summary>Contains the permission nodes used in TShock.</summary>
 	public static class Permissions
 	{
+		[Description("Allows resizing a chest where the player has build permission.")]
+		public static readonly string resizechests = "tshock.ignore.resizechests";
+
 		#region tshock.account nodes
 		[Description("User can register account in game.")]
 		public static readonly string canregister = "tshock.account.register";

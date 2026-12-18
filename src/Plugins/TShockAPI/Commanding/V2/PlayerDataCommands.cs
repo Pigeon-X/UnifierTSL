@@ -35,10 +35,15 @@ namespace TShockAPI.Commanding.V2
 
                 playersToSave.Add(player);
             }
+            int saved = 0;
             foreach (var player in playersToSave) {
-                TShock.CharacterDB.InsertPlayerData(player, true);
+                if (!player.IsLoggedIn || player.State < (int)ConnectionState.Complete) continue;
+                player.PlayerData.CopyCharacter(player);
+                if (TShock.CharacterDB.InsertPlayerData(player, true)) saved++;
             }
-            return CommandOutcome.Success(GetString("Your server-side character data has been saved."));
+            return saved == playersToSave.Count
+                ? CommandOutcome.Success($"SSC 已保存 {saved} 个角色。")
+                : CommandOutcome.Error($"SSC 已保存 {saved} 个角色，{playersToSave.Count - saved} 个未保存。");
         }
     }
 
@@ -72,7 +77,8 @@ namespace TShockAPI.Commanding.V2
                 return CommandOutcome.Error(GetString("Player \"{0}\" has to reconnect first, because they need to delete their trash.", matchedPlayer.Name));
             }
 
-            TShock.CharacterDB.InsertPlayerData(matchedPlayer);
+            if (!TShock.CharacterDB.InsertPlayerData(matchedPlayer))
+                return CommandOutcome.Error("SSC 未写入，未覆盖角色存档。请核对登录和角色归属。");
             return CommandOutcome.Success(GetString("Server-side character data from \"{0}\" has been replaced by their current local data.", matchedPlayer.Name));
         }
 

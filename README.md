@@ -150,9 +150,9 @@ The baseline values below come straight from project files and restored package 
 
 | Item | Value |
 |:--|:--|
-| Bundled TShock version | `6.1.0` |
+| TShock source baseline | `6.2.1` · [port notes](maintenance/TShockChecks/README.md) |
 | Sync branch | `general-devel` |
-| Sync commit | `b41bd4b7e4c76a5e0c532df394ba488378f12be6` |
+| Sync commit | `eb3f5d8fda8fee5ce60a8b44d22240b2585f21e5` |
 | Source | `src/Plugins/TShockAPI/TShockAPI.csproj` |
 
 Additional dependency baselines:

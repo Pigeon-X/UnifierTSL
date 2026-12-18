@@ -475,6 +475,10 @@ namespace TShockAPI.Configuration
         [Newtonsoft.Json.JsonProperty("禁止UUID自动登录")]
         public bool DisableUUIDLogin;
 
+        [Description("Require password login for superadmin accounts even when UUID login is enabled.")]
+        [Newtonsoft.Json.JsonProperty("禁止超级管理员UUID自动登录")]
+        public bool DisableSuperAdminUUIDLogin = true;
+
         /// <summary>Kick clients that don't send their UUID to the server.</summary>
         [Description("Kick clients that don't send their UUID to the server.")]
         [Newtonsoft.Json.JsonProperty("踢出不发送UUID到服务器的玩家")]

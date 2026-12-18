@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Plugins/TShockAPI/DB/DeviceStamp.cs" Link="DeviceStamp.cs" />
+    <Compile Include="../../src/Plugins/TShockAPI/MainlineRules.cs" Link="MainlineRules.cs" />
+  </ItemGroup>
+</Project>

@@ -151,9 +151,9 @@ UnifierTSL 把 [OTAPI Unified Server Process](https://github.com/CedaryCat/OTAPI
 
 | 项目 | 值 |
 |:--|:--|
-| 内置 TShock 版本 | `6.1.0` |
+| TShock 源码基线 | `6.2.1` · [移植说明](../maintenance/TShockChecks/README.md) |
 | 同步分支 | `general-devel` |
-| 同步提交 | `b41bd4b7e4c76a5e0c532df394ba488378f12be6` |
+| 同步提交 | `eb3f5d8fda8fee5ce60a8b44d22240b2585f21e5` |
 | 来源 | `src/Plugins/TShockAPI/TShockAPI.csproj` |
 
 附加依赖版本：

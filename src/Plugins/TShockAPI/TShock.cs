@@ -25,7 +25,7 @@ using UnifierTSL.Commanding.Prompting;
 namespace TShockAPI
 {
     // PluginMetadata version is intentionally maintained separately from AssemblyVersion/FileVersion.
-    [PluginMetadata("TShock", "6.0.0", "The TShock Team", "The administration modification of the future.")]
+    [PluginMetadata("TShock", "6.2.1", "The TShock Team", "The administration modification of the future.")]
     public class TShock : BasePlugin
     {
         private IDisposable? runtimeRegistrations;

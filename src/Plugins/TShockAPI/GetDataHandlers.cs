@@ -58,7 +58,7 @@ namespace TShockAPI
             NetPacketHandler.Register<TeleportNPCThroughPortal>(HandleNpcTeleportPortal, HandlerPriority.Low);
             NetPacketHandler.Register<CrystalInvasionStart>(HandleOldOnesArmy, HandlerPriority.Low);
             NetPacketHandler.Register<PlayerDeathV2>(HandlePlayerKillMeV2, HandlerPriority.Low);
-            NetPacketHandler.Register<SyncCavernMonsterType>(HandleSyncCavernMonsterType, HandlerPriority.Low);
+            NetPacketHandler.Register<SyncChestSize>(HandleChestSizeSync, HandlerPriority.High);
             NetPacketHandler.Register<SyncLoadout>(HandleSyncLoadout, HandlerPriority.Low);
             NetPacketHandler.Register<TeamChangeFromUI>(HandlePlayerTeamFromUI, HandlerPriority.Low);
             NetPacketHandler.Register<DeadCellsDisplayJarTryPlacing>(HandleDisplayJar, HandlerPriority.Low);
@@ -371,8 +371,9 @@ namespace TShockAPI
             tsPlayer.PlayerData = new PlayerData(false);
             tsPlayer.PlayerData.CopyCharacter(tsPlayer);
 
-            bool matchedDevice = !DimensionTransfer.Enabled && account != null && !setting.DisableUUIDLogin &&
-                !string.IsNullOrWhiteSpace(tsPlayer.UUID) && account.UUID == tsPlayer.UUID;
+            bool matchedDevice = !transfer && !DimensionTransfer.Live && account != null &&
+                MainlineRules.AllowUuid(account.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin) &&
+                TShock.UserAccounts.IsVerifiedDevice(account, tsPlayer.UUID);
             if ((transfer || matchedDevice) && account != null) {
                     if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
                         tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
@@ -512,7 +513,12 @@ namespace TShockAPI
             short numberOfDeathsPVP = args.Packet.DeathsPVP;
             byte team = args.Packet.Team;
             PlayerSpawnContext context = args.Packet.Context;
-            if (tsPlayer.Dead && respawnTimer <= 0 && context == PlayerSpawnContext.ReviveFromDeath) {
+            if (tsPlayer.Dead && tsPlayer.RespawnTimer > 0 && context == PlayerSpawnContext.ReviveFromDeath) {
+                if (respawnTimer > 0 || !tsPlayer.CanSkipRespawnTimer()) {
+                    args.HandleMode = PacketHandleMode.Cancel;
+                    args.StopPropagation = true;
+                    return;
+                }
                 tsPlayer.RespawnTimer = 0;
             }
             bool teamCorrectNeeded = false; // If we need to correct their team after handling
@@ -1081,7 +1087,10 @@ namespace TShockAPI
 
                     tsPlayer.SendMessage(GetString($"Authenticated as {tsPlayer.Name} successfully."), Color.LimeGreen);
                     server.Log.Info(GetString($"{tsPlayer.Name} authenticated successfully as user {tsPlayer.Name}."));
-                    TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
+                    if (!DimensionTransfer.Live && MainlineRules.AllowUuid(account.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin))
+                        TShock.UserAccounts.RememberPasswordLogin(account, tsPlayer.UUID);
+                    else
+                        TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
                     Hooks.PlayerHooks.OnPlayerPostLogin(tsPlayer);
 
                     args.HandleMode = PacketHandleMode.Cancel;
@@ -1716,6 +1725,11 @@ namespace TShockAPI
             var setting = TShock.Config.GetServerSettings(server.Name);
 
             var npcID = args.Packet.NPCSlot;
+            if ((uint)npcID >= Terraria.Main.maxNPCs || server.Main.npc[npcID] is not { active: true }) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
+            }
 
             if (server.Main.npc[npcID]?.catchItem == 0) {
                 server.Log.Debug(GetString("GetDataHandlers / HandleCatchNpc catch zero {0}", tsPlayer.Name));
@@ -2009,13 +2023,20 @@ namespace TShockAPI
             }
         }
 
-        private static void HandleSyncCavernMonsterType(ref ReceivePacketEvent<SyncCavernMonsterType> args) {
-            var tsPlayer = args.GetTSPlayer();
+        private static void HandleChestSizeSync(ref ReceivePacketEvent<SyncChestSize> args) {
+            var player = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
+            int id = args.Packet.ChestSlot;
+            var chest = (uint)id < Terraria.Main.maxChests ? server.Main.chest[id] : null;
+            if (chest != null && MainlineRules.AllowChestResize(player.IsBeingDisabled(), player.IsBouncerThrottled(),
+                    player.HasPermission(Permissions.resizechests), player.HasBuildPermission(chest.x, chest.y, false),
+                    args.Packet.NewSize))
+                return;
 
-            tsPlayer.Kick(GetString("Exploit attempt detected!"));
-            server.Log.Debug(GetString($"HandleSyncCavernMonsterType: Player is trying to modify NPC cavernMonsterType; this is a crafted packet! - From {tsPlayer.Name}"));
-            { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
+            args.HandleMode = PacketHandleMode.Cancel;
+            args.StopPropagation = true;
+            if (chest != null)
+                player.SendData(PacketTypes.SyncChestSize, "", id, chest.maxItems);
         }
 
         private static void HandleSyncLoadout(ref ReceivePacketEvent<SyncLoadout> args) {

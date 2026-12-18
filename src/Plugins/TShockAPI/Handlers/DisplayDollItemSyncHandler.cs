@@ -17,12 +17,19 @@ namespace TShockAPI.Handlers
             var player = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
 
-            if (!server.TileEntity.ByID.TryGetValue(args.Packet.TileEntityID, out var tileEntity) || tileEntity is not TEDisplayDoll displayDoll)
+            if (!server.TileEntity.ByID.TryGetValue(args.Packet.TileEntityID, out var tileEntity) || tileEntity is not TEDisplayDoll displayDoll) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
                 return;
-            /// If the player has no building permissions means that they couldn't even see the content of the doll in the first place.
-            /// Thus, they would not be able to modify its content. This means that a hacker attempted to send this packet directly, or through raw bytes to tamper with the DisplayDoll. This is why I do not bother with making sure the player gets their item back.
-            if (!player.HasBuildPermission(displayDoll.Position.X, displayDoll.Position.Y, false)) {
-                player.SendErrorMessage(GetString("You do not have permission to modify a Mannequin in a protected area!"));
+            }
+            // Keep the existing silent protection policy for both inventory and pose edits.
+            if (!player.HasBuildPermissionForTileObject(displayDoll.Position.X, displayDoll.Position.Y,
+                    TEDisplayDoll.entityTileWidth, TEDisplayDoll.entityTileHeight, false)) {
+                // Both inventory and pose changes use the same tile entity packet.
+                const int pose = 2;
+                if (args.RawData.Length >= 8 && args.RawData[6] == pose)
+                    player.SendData(PacketTypes.TEDisplayDollItemSync, "", 255, args.Packet.TileEntityID, 0, pose);
+                args.StopPropagation = true;
                 args.HandleMode = PacketHandleMode.Cancel;
                 return;
             }

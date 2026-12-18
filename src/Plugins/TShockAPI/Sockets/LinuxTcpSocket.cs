@@ -63,6 +63,18 @@ namespace TShockAPI.Sockets
 		{
 			this._connection = tcpClient;
 			this._connection.NoDelay = true;
+			try
+			{
+				var socket = tcpClient.Client;
+				socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+				socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+				socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 10);
+				socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+			}
+			catch (Exception ex) when (ex is SocketException or PlatformNotSupportedException)
+			{
+				TShock.Log.Warning($"TCP keepalive unavailable: {ex.Message}");
+			}
 			IPEndPoint iPEndPoint = (IPEndPoint)tcpClient.Client.RemoteEndPoint!;
 			this._remoteAddress = new TcpAddress(iPEndPoint.Address, iPEndPoint.Port);
 		}
@@ -93,7 +105,7 @@ namespace TShockAPI.Sockets
 			{
 				tuple.Item2(tuple.Item3, this._connection.GetStream().EndRead(result));
 			}
-			catch (InvalidOperationException)
+			catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException)
 			{
 				// This is common behaviour during client disconnects
 				((ISocket)this).Close(tuple.Item1);
@@ -139,7 +151,7 @@ namespace TShockAPI.Sockets
 
 		bool ISocket.IsDataAvailable(RootContext root)
 		{
-			return this._connection.GetStream().DataAvailable;
+			return this._connection.Client?.Poll(0, SelectMode.SelectRead) == true;
 		}
 
 		RemoteAddress? ISocket.GetRemoteAddress()
