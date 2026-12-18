@@ -11,6 +11,6 @@
 
 普通组不含注册、登录、退出与改密指令。PGameAPI 1.0.6 通过 NewAccountLogin 调用原生校验。主城开启首次自动注册，已注册账号从入服密码框登录。普通权限从 guest 和 default 各继承一次。生存允许建造、物品传送和个人进度礼包。双方同意传送只授予申请、接受和拒绝。
 
-生存服可在 TShockAPI 配置目录设置 city-groups.json。CityDatabase 指向主城 tshock.sqlite 绝对路径，Realm 为主城身份纪元，Administrators 是含 Id 和 Name 的数组。仅在已认证主城 ID、角色名、纪元、主城 Users 的 superadmin 身份和本地批准记录同时匹配时同步该身份。其他人默认使用 default。没有该配置时关闭高权限同步。每次进入生存重新核对，不复制主城口令到 SSC。
+双服由 PGameAPI/config.json 管理注册、核验和管理员同步。两服 TShockAPI 配置开启“要求账号服务”，服务未就绪时拒绝新连接。仅在已认证主城 ID、角色名、纪元、主城 Users 的 superadmin 身份和本地批准记录同时匹配时同步该身份。其他人使用 default。每次进入生存重新核对，不复制主城口令到 SSC。旧服须先在离线副本执行 PGameAPI 的 AccountMigration。
 
 重置主城会重用数字 ID。必须同步轮换身份纪元，撤销旧管理员批准并重新核验绑定和 SSC 映射，避免继承前一批用户数据。若只重置生存库，旧地图的保护区域需要从备份核对恢复。

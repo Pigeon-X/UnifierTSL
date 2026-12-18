@@ -13,25 +13,31 @@ using System.Threading.Tasks;
 
 namespace TShockAPI;
 
-internal sealed record TransferConfig(string Role, int Port, int PeerPort, Guid Realm)
+internal sealed record TransferConfig(bool Live, int Port, int PeerPort, Guid Realm,
+    Func<string, int, CancellationToken, Task<Guid?>> Verify, Func<Guid, int, string, string> ResolveGroup);
+
+/// <summary>Only the account provider decides admission and group policy. TShock owns the socket and SSC.</summary>
+public static class AccountService
 {
-    internal bool Live => Role == "live";
-    internal static TransferConfig Read(byte[] data) {
-        var json = DimensionPipe.Parse(data, "Role", "Port", "PeerPort", "Realm");
-        var config = new TransferConfig(json.GetProperty("Role").GetString()!, json.GetProperty("Port").GetInt32(),
-            json.GetProperty("PeerPort").GetInt32(), Guid.Parse(json.GetProperty("Realm").GetString()!));
-        if (config.Role is not ("city" or "live") || config.Port is < 1 or > 65535 ||
-            config.PeerPort is < 1 or > 65535 || config.Port == config.PeerPort || config.Realm == Guid.Empty)
-            throw new InvalidDataException();
-        return config;
+    public static bool Required => DimensionTransfer.Enabled;
+    public static bool Ready => DimensionTransfer.Active != null;
+    public static bool Survival => DimensionTransfer.Active?.Live ?? throw new InvalidOperationException("账号服务未就绪");
+
+    public static IDisposable Register(bool survival, int port, int peerPort, Guid realm,
+        Func<string, int, CancellationToken, Task<Guid?>> verify, Func<Guid, int, string, string> resolveGroup)
+    {
+        if (port is < 1 or > 65535 || peerPort is < 1 or > 65535 || port == peerPort || realm == Guid.Empty)
+            throw new ArgumentException("账号服务配置无效");
+        ArgumentNullException.ThrowIfNull(verify);
+        ArgumentNullException.ThrowIfNull(resolveGroup);
+        return DimensionTransfer.Install(new(survival, port, peerPort, realm, verify, resolveGroup));
     }
 }
-
 internal sealed record TransferIdentity(int CityId, Guid Realm, Guid Generation, Guid Session);
 internal sealed record Admission(string Name, Socket Socket, int Port, TransferIdentity Identity, long Start);
 
 internal sealed class DimensionPipe(TransferConfig config, Func<string, int, TransferIdentity?> lookup,
-    Func<int, Socket?> findSocket, string bot = "PigeonBot-Verified-v1", TimeProvider? clock = null) : IDisposable
+    Func<int, Socket?> findSocket, TimeProvider? clock = null) : IDisposable
 {
     private const PipeOptions Options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
     private readonly CancellationTokenSource stop = new();
@@ -66,18 +72,6 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
 
     private static ValueTask Write(Stream stream, object value, CancellationToken ct) =>
         stream.WriteAsync(new ReadOnlyMemory<byte>([.. JsonSerializer.SerializeToUtf8Bytes(value), 10]), ct);
-
-    private async Task<Guid?> Verify(string name, int id, CancellationToken ct) {
-        using var pipe = new NamedPipeClientStream(".", bot, PipeDirection.InOut, Options, TokenImpersonationLevel.Identification);
-        await pipe.ConnectAsync(1500, ct).ConfigureAwait(false);
-        await Write(pipe, new { Name = name, CityId = id }, ct).ConfigureAwait(false);
-        var data = await Read(pipe, ct).ConfigureAwait(false);
-        if (!Parse(data).GetProperty("Ok").GetBoolean()) return null;
-        var answer = Parse(data, "Ok", "Realm", "Generation");
-        var generation = Guid.Parse(answer.GetProperty("Generation").GetString()!);
-        return Guid.Parse(answer.GetProperty("Realm").GetString()!) == config.Realm && generation != Guid.Empty
-            ? generation : null;
-    }
 
     internal static bool Matches(Socket? socket, int gamePort, int clientPort) {
         static bool Local(IPAddress ip) => IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip);
@@ -130,9 +124,9 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
                 var current = lookup(name, port);
                 var denied = new { Ok = false, Message = "请先登录当前角色，再切换服务器。" };
                 if (current == null || current.Realm != config.Realm) return denied;
-                Guid? generation = config.Live ? current.Generation : await Verify(name, current.CityId, ct).ConfigureAwait(false);
+                Guid? generation = config.Live ? current.Generation : await config.Verify(name, current.CityId, ct).ConfigureAwait(false);
                 if (generation == null)
-                    return new { Ok = false, Message = "尚未通过生存白名单。请在白名单群发送 /绑定 玩家名，再输入 /0。" };
+                    return new { Ok = false, Message = "尚未加入白名单。请在白名单群发送 /绑定 玩家名。" };
                 if (lookup(name, port) != current) return denied;
                 bool ready = await PreparePeer(name, target, current with { Generation = generation.Value }, ct)
                     .ConfigureAwait(false);
@@ -149,7 +143,7 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
                 for (int attempt = 0; attempt < 30 && (socket = findSocket(port)) == null; attempt++)
                     await Task.Delay(10, ct).ConfigureAwait(false);
                 if (socket == null || !Matches(socket, config.Port, port)) return new { Ok = false };
-                if (config.Live && await Verify(name, identity.CityId, ct).ConfigureAwait(false) != identity.Generation)
+                if (config.Live && await config.Verify(name, identity.CityId, ct).ConfigureAwait(false) != identity.Generation)
                     return new { Ok = false };
                 lock (pending) {
                     ct.ThrowIfCancellationRequested();

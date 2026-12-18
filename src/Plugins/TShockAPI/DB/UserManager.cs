@@ -60,7 +60,10 @@ namespace TShockAPI.DB
             using var transaction = db.BeginTransaction();
             db.CreateTable<DimensionAccount>(tableOptions: TableOptions.CreateIfNotExists);
             var key = $"{realm:N}/{cityId}";
-            string currentGroup = CityGroupSync.Resolve(realm, cityId, name);
+            var service = DimensionTransfer.Active;
+            if (service is not { Live: true } || service.Realm != realm) throw new InvalidOperationException();
+            string currentGroup = service.ResolveGroup(realm, cityId, name);
+            if (currentGroup is not ("default" or "superadmin")) throw new InvalidDataException("账号组无效");
             var link = db.GetTable<DimensionAccount>().SingleOrDefault(x => x.Origin == key);
             var users = db.GetTable<UserTable>();
             UserTable row;

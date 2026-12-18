@@ -13,6 +13,10 @@ namespace TShockAPI.Configuration
 
         #region Server Settings
 
+        /// <summary>Managed servers remain closed until their account plugin has registered.</summary>
+        [Newtonsoft.Json.JsonProperty("要求账号服务")]
+        public bool RequireAccountProvider = false;
+
         /// <summary>The server password required to join the server.</summary>
         [Description("The server password required to join the server.")]
         [Newtonsoft.Json.JsonProperty("服务器密码")]

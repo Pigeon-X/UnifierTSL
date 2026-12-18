@@ -25,30 +25,51 @@ internal static class DimensionTransfer
     private static readonly ConditionalWeakTable<TSPlayer, Connection> Connections = new();
     private static TransferConfig? config;
     private static DimensionPipe? pipe;
-    private static bool invalid;
+    private static volatile bool invalid;
+    private static bool required;
     internal static bool Live => invalid || config?.Live == true;
     internal static bool Enabled => invalid || config != null;
+    internal static TransferConfig? Active => invalid ? null : config;
+    private static readonly object Gate = new();
 
-    internal static void Start(string directory) {
-        Stop();
-        invalid = true;
-        try {
-            config = TransferConfig.Read(File.ReadAllBytes(Path.Combine(directory, "dimension-transfer.json")));
-            pipe = new(config, Lookup, FindSocket);
-            pipe.Start();
-            invalid = false;
+    internal static void Start(bool requiresProvider) {
+        lock (Gate) {
+            Stop();
+            required = requiresProvider;
+            invalid = required;
         }
-        catch (FileNotFoundException) { invalid = false; }
-        catch (DirectoryNotFoundException) { invalid = false; }
-        catch { TShock.Log.Error("Invalid dimension-transfer configuration. Admission closed."); }
+    }
+
+    internal static IDisposable Install(TransferConfig policy) {
+        lock (Gate) {
+            if (!required || config != null) throw new InvalidOperationException("账号服务未启用或重复注册");
+            invalid = true;
+            var next = new DimensionPipe(policy, Lookup, FindSocket);
+            config = policy;
+            pipe = next;
+            next.Start();
+            invalid = false;
+            return new Registration(next);
+        }
+    }
+
+    private sealed class Registration(DimensionPipe owner) : IDisposable {
+        public void Dispose() {
+            lock (Gate) {
+                if (ReferenceEquals(pipe, owner)) Stop();
+            }
+        }
     }
 
     internal static void Stop() {
-        pipe?.Dispose();
-        pipe = null;
-        config = null;
+        lock (Gate) {
+            invalid = required;
+            pipe?.Dispose();
+            pipe = null;
+            config = null;
+            Connections.Clear();
+        }
     }
-
     private static Socket? SocketOf(object? transport) =>
         (transport as LinuxTcpSocket)?._connection?.Client;
 

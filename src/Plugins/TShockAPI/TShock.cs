@@ -180,7 +180,15 @@ namespace TShockAPI
             runtimeRegistrations += TerminalCommandDispatchRegistry.Register<TShockTerminalCommandDispatchAdapter>();
             runtimeRegistrations += TShockPromptInstaller.Install();
             runtimeRegistrations += InstallCommandJobRunner();
-            DimensionTransfer.Start(SavePath);
+            var accountPath = Path.Combine(SavePath, "..", "PGameAPI");
+            // An incomplete upgrade must not turn a managed world into an open standalone server.
+            bool legacy = File.Exists(Path.Combine(SavePath, "dimension-transfer.json"))
+                || File.Exists(Path.Combine(SavePath, "city-groups.json"))
+                || File.Exists(Path.Combine(accountPath, "auto-registration.json"));
+            bool managed = legacy || File.Exists(Path.Combine(accountPath, "config.json"));
+            DimensionTransfer.Start(Config.GlobalSettings.RequireAccountProvider || managed);
+            if (legacy)
+                Console.Error.WriteLine("检测到旧账号配置，请停服并迁移到 PGameAPI/config.json。");
             GetDataHandlers.InitGetDataHandler();
 
             ModuleManager.Initialise([this]);
