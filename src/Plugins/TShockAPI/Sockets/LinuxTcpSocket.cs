@@ -97,24 +97,28 @@ namespace TShockAPI.Sockets
 			this._remoteAddress = address;
 		}
 
-		private void ReadCallback(IAsyncResult result)
+		// RemoteClient.Reset waits for the receive completion before releasing its slot.
+		// EndRead must use the stream that began the read, even after the socket closes.
+		private sealed class PendingRead(NetworkStream stream, SocketReceiveCallback callback, object state)
 		{
-			Tuple<RootContext, SocketReceiveCallback, object> tuple = (Tuple<RootContext, SocketReceiveCallback, object>)result.AsyncState!;
-
-			try
+			public void Finish(IAsyncResult result)
 			{
-				tuple.Item2(tuple.Item3, this._connection.GetStream().EndRead(result));
-			}
-			catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException)
-			{
-				// This is common behaviour during client disconnects
-				((ISocket)this).Close(tuple.Item1);
-			}
-			catch (Exception ex)
-			{
-				TShock.Log.Error(ex.ToString());
+				int length;
+				try { length = stream.EndRead(result); }
+				catch (Exception ex) when (IsDisconnect(ex)) { length = 0; }
+				catch (Exception ex)
+				{
+					TShock.Log.Error(ex.ToString());
+					length = 0;
+				}
+				// A callback failure is not a second transport completion.
+				try { callback(state, length); }
+				catch (Exception ex) { TShock.Log.Error(ex.ToString()); }
 			}
 		}
+
+		private static bool IsDisconnect(Exception error) =>
+			error is InvalidOperationException or System.IO.IOException or SocketException;
 
 		private void SendCallback(IAsyncResult result)
 		{
@@ -146,7 +150,16 @@ namespace TShockAPI.Sockets
 
 		void ISocket.AsyncReceive(RootContext root, byte[] data, int offset, int size, SocketReceiveCallback callback, object state)
 		{
-			this._connection.GetStream().BeginRead(data, offset, size, new AsyncCallback(this.ReadCallback), new Tuple<RootContext, SocketReceiveCallback, object>(root, callback, state));
+			try
+			{
+				var stream = _connection.GetStream();
+				stream.BeginRead(data, offset, size, new PendingRead(stream, callback, state).Finish, null);
+			}
+			catch (Exception ex) when (IsDisconnect(ex))
+			{
+				// Close raced with GetStream/BeginRead. No async operation was scheduled.
+				callback(state, 0);
+			}
 		}
 
 		bool ISocket.IsDataAvailable(RootContext root)
