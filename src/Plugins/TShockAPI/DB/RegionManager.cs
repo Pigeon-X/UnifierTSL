@@ -521,8 +521,9 @@ namespace TShockAPI.DB
             }
             Region? top = null;
 
+            var worldId = server.Main.worldID.ToString();
             foreach (Region region in Regions.ToList()) {
-                if (region.InArea(x, y)) {
+                if (region.WorldID == worldId && region.InArea(x, y)) {
                     if (top == null || region.Z > top.Z)
                         top = region;
                 }
