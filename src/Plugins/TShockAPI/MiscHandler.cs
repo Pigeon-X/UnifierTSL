@@ -229,7 +229,10 @@ namespace TShockAPI
         }
 
         private static void OnTransfer(ref ReadonlyNoCancelEventArgs<PostServerTransferEvent> args) {
-            Players[args.Content.Who]?.CancelWorldCommands();
+            if (Players[args.Content.Who] is { } player) {
+                Interlocked.Increment(ref player.TravelRevision);
+                player.CancelWorldCommands();
+            }
         }
 
         internal static bool OwnsActivePlayer(ServerContext server, TSPlayer player) =>

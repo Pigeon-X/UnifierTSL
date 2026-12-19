@@ -34,7 +34,9 @@ namespace TShockAPI.DB
             public required string Private { get; set; }
         }
         readonly Func<DataConnection> _dbFactory;
-        internal readonly List<Warp> Warps = [];
+        // Command readers may run on different world threads. Publish complete snapshots only.
+        private readonly object writeGate = new();
+        internal volatile Warp[] Warps = [];
         public WarpManager(DataConnection db) {
             _dbFactory = DataConnectionFactory.FromPrototype(db);
 
@@ -50,40 +52,46 @@ namespace TShockAPI.DB
         /// <param name="name">The name.</param>
         /// <returns>Whether the operation succeeded.</returns>
         public bool Add(string worldId, int x, int y, string name) {
-            try {
-                using var db = _dbFactory();
-                var table = db.GetTable<WarpTable>();
-                if (table.Insert(() => new WarpTable {
-                    X = x,
-                    Y = y,
-                    WarpName = name,
-                    WorldID = worldId,
-                    Private = "0"
-                }) > 0) {
-                    Warps.Add(new Warp(worldId, new Point(x, y), name));
-                    return true;
+            lock (writeGate) {
+                if (Find(worldId, name) != null) return false;
+                try {
+                    using var db = _dbFactory();
+                    var table = db.GetTable<WarpTable>();
+                    if (table.Insert(() => new WarpTable {
+                        X = x,
+                        Y = y,
+                        WarpName = name,
+                        WorldID = worldId,
+                        Private = "0"
+                    }) > 0) {
+                        Warps = [.. Warps, new Warp(worldId, new Point(x, y), name)];
+                        return true;
+                    }
                 }
+                catch (Exception ex) {
+                    TShock.Log.Error(ex.ToString());
+                }
+                return false;
             }
-            catch (Exception ex) {
-                TShock.Log.Error(ex.ToString());
-            }
-            return false;
         }
 
         /// <summary>
         /// Reloads all warps.
         /// </summary>
         public void ReloadWarps() {
-            Warps.Clear();
+            lock (writeGate) {
+                var snapshot = new List<Warp>();
 
-            using var db = _dbFactory();
-            var warps = db.GetTable<WarpTable>().ToList();
-            foreach (var warp in warps) {
-                Warps.Add(new Warp(
-                    warp.WorldID,
-                    new Point(warp.X, warp.Y),
-                    warp.WarpName,
-                    (warp.Private ?? "0") != "0"));
+                using var db = _dbFactory();
+                var warps = db.GetTable<WarpTable>().ToList();
+                foreach (var warp in warps) {
+                    snapshot.Add(new Warp(
+                        warp.WorldID,
+                        new Point(warp.X, warp.Y),
+                        warp.WarpName,
+                        (warp.Private ?? "0") != "0"));
+                }
+                Warps = snapshot.ToArray();
             }
         }
 
@@ -93,19 +101,22 @@ namespace TShockAPI.DB
         /// <param name="warpName">The warp name.</param>
         /// <returns>Whether the operation succeeded.</returns>
         public bool Remove(string worldId, string warpName) {
-            try {
-                using var db = _dbFactory();
-                var table = db.GetTable<WarpTable>();
-                if (table.Where(w => w.WarpName == warpName && w.WorldID == worldId)
-                        .Delete() > 0) {
-                    Warps.RemoveAll(w => string.Equals(w.Name, warpName, StringComparison.OrdinalIgnoreCase));
-                    return true;
+            lock (writeGate) {
+                warpName = Find(worldId, warpName)?.Name ?? warpName;
+                try {
+                    using var db = _dbFactory();
+                    var table = db.GetTable<WarpTable>();
+                    if (table.Where(w => w.WarpName == warpName && w.WorldID == worldId)
+                            .Delete() > 0) {
+                        Warps = [.. Warps.Where(w => !Matches(w, worldId, warpName))];
+                        return true;
+                    }
                 }
+                catch (Exception ex) {
+                    TShock.Log.Error(ex.ToString());
+                }
+                return false;
             }
-            catch (Exception ex) {
-                TShock.Log.Error(ex.ToString());
-            }
-            return false;
         }
 
         /// <summary>
@@ -113,8 +124,10 @@ namespace TShockAPI.DB
         /// </summary>
         /// <param name="warpName">The name.</param>
         /// <returns>The warp, if it exists, or else null.</returns>
+        private static bool Matches(Warp w, string worldId, string name) => w.WorldID == worldId && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+
         public Warp? Find(string worldId, string warpName) {
-            return Warps.Find(w => w.WorldID == worldId && string.Equals(w.Name, warpName, StringComparison.OrdinalIgnoreCase));
+            return Array.Find(Warps, w => Matches(w, worldId, warpName));
         }
 
         /// <summary>
@@ -125,21 +138,24 @@ namespace TShockAPI.DB
         /// <param name="y">The Y position.</param>
         /// <returns>Whether the operation succeeded.</returns>
         public bool Position(string worldId, string warpName, int x, int y) {
-            try {
-                using var db = _dbFactory();
-                var table = db.GetTable<WarpTable>();
-                if (table.Where(w => w.WarpName == warpName && w.WorldID == worldId)
-                        .Set(w => w.X, x)
-                        .Set(w => w.Y, y)
-                        .Update() > 0) {
-                    Warps.Find(w => string.Equals(w.Name, warpName, StringComparison.OrdinalIgnoreCase))!.Position = new Point(x, y);
-                    return true;
+            lock (writeGate) {
+                warpName = Find(worldId, warpName)?.Name ?? warpName;
+                try {
+                    using var db = _dbFactory();
+                    var table = db.GetTable<WarpTable>();
+                    if (table.Where(w => w.WarpName == warpName && w.WorldID == worldId)
+                            .Set(w => w.X, x)
+                            .Set(w => w.Y, y)
+                            .Update() > 0) {
+                        Warps = [.. Warps.Select(w => Matches(w, worldId, warpName) ? new Warp(worldId, new Point(x, y), w.Name, w.IsPrivate) : w)];
+                        return true;
+                    }
                 }
+                catch (Exception ex) {
+                    TShock.Log.Error(ex.ToString());
+                }
+                return false;
             }
-            catch (Exception ex) {
-                TShock.Log.Error(ex.ToString());
-            }
-            return false;
         }
 
         /// <summary>
@@ -149,20 +165,23 @@ namespace TShockAPI.DB
         /// <param name="state">The state.</param>
         /// <returns>Whether the operation succeeded.</returns>
         public bool Hide(string worldId, string warpName, bool state) {
-            try {
-                using var db = _dbFactory();
-                var table = db.GetTable<WarpTable>();
-                if (table.Where(w => w.WarpName == warpName && w.WorldID == worldId)
-                        .Set(w => w.Private, state ? "1" : "0")
-                        .Update() > 0) {
-                    Warps.Find(w => string.Equals(w.Name, warpName, StringComparison.OrdinalIgnoreCase))!.IsPrivate = state;
-                    return true;
+            lock (writeGate) {
+                warpName = Find(worldId, warpName)?.Name ?? warpName;
+                try {
+                    using var db = _dbFactory();
+                    var table = db.GetTable<WarpTable>();
+                    if (table.Where(w => w.WarpName == warpName && w.WorldID == worldId)
+                            .Set(w => w.Private, state ? "1" : "0")
+                            .Update() > 0) {
+                        Warps = [.. Warps.Select(w => Matches(w, worldId, warpName) ? new Warp(worldId, w.Position, w.Name, state) : w)];
+                        return true;
+                    }
                 }
+                catch (Exception ex) {
+                    TShock.Log.Error(ex.ToString());
+                }
+                return false;
             }
-            catch (Exception ex) {
-                TShock.Log.Error(ex.ToString());
-            }
-            return false;
         }
     }
     /// <summary>

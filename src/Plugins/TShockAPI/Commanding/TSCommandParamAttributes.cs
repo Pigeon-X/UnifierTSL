@@ -42,6 +42,7 @@ namespace TShockAPI.Commanding
     [AttributeUsage(AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
     public sealed class TSPlayerRefAttribute(string invalidPlayerMessage = "") : CommandBindingAttribute
     {
+        public bool AcrossWorlds { get; set; }
         public string InvalidPlayerMessage { get; } = invalidPlayerMessage;
 
         public TSPlayerMatchDisplay MultipleMatchDisplay { get; set; } = TSPlayerMatchDisplay.Name;
@@ -72,6 +73,7 @@ namespace TShockAPI.Commanding
     [AttributeUsage(AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
     public sealed class WarpRefAttribute(string invalidWarpMessage = "") : CommandBindingAttribute
     {
+        public bool AcrossWorlds { get; set; }
         public string InvalidWarpMessage { get; } = invalidWarpMessage;
 
         public TSLookupMatchMode LookupMode { get; set; } = TSLookupMatchMode.ExactOrUniquePrefix;

@@ -22,12 +22,14 @@ namespace TShockAPI.Commanding.V2
         [TShockCommand(nameof(Permissions.tp), PlayerScope = true)]
         public static CommandOutcome ExecuteSingle(
             [FromAmbientContext] TSExecutionContext context,
-            [TSPlayerRef(nameof(TargetInvalidPlayerMessage), Modifiers = CommandParamModifiers.ServerScope)] TSPlayer target) {
+            [TSPlayerRef(nameof(TargetInvalidPlayerMessage), AcrossWorlds = true, Modifiers = CommandParamModifiers.ServerScope)] TSPlayer target) {
             var tsPlayer = context.Player!;
             if (!target.TPAllow && !context.Executor.HasPermission(Permissions.tpoverride)) {
                 return CommandOutcome.Error(GetString("{0} has disabled incoming teleports.", target.Name));
             }
 
+            if (target.GetCurrentServer() != context.Server)
+                return TravelCommand.ToPlayer(context, tsPlayer, target, TravelCommand.Kind.Self);
             if (!tsPlayer.Teleport(target.TPlayer.Bottom, true)) {
                 return CommandOutcome.Empty;
             }
@@ -47,13 +49,15 @@ namespace TShockAPI.Commanding.V2
         [TShockCommand(nameof(Permissions.tp), PlayerScope = true)]
         public static CommandOutcome ExecutePair(
             [FromAmbientContext] TSExecutionContext context,
-            [TSPlayerRef(nameof(SourceInvalidPlayerMessage), Modifiers = CommandParamModifiers.All | CommandParamModifiers.ServerScope)] TSPlayer source,
-            [TSPlayerRef(nameof(TargetInvalidPlayerMessage), Modifiers = CommandParamModifiers.ServerScope, Name = "player2")] TSPlayer target) {
+            [TSPlayerRef(nameof(SourceInvalidPlayerMessage), AcrossWorlds = true, Modifiers = CommandParamModifiers.All | CommandParamModifiers.ServerScope)] TSPlayer source,
+            [TSPlayerRef(nameof(TargetInvalidPlayerMessage), AcrossWorlds = true, Modifiers = CommandParamModifiers.ServerScope, Name = "player2")] TSPlayer target) {
             var executorPlayer = context.Player!;
             var silent = context.Executor.HasPermission(Permissions.tpsilent);
             var canOverride = context.Executor.HasPermission(Permissions.tpoverride);
 
             if (source is TSPlayerAll allPlayers) {
+                if (target.GetCurrentServer() != context.Server)
+                    return CommandOutcome.Error("批量传送仅限当前地图。");
                 if (!context.Executor.HasPermission(Permissions.tpallothers)) {
                     return CommandOutcome.Error(GetString("You do not have permission to teleport all players."));
                 }
@@ -100,6 +104,8 @@ namespace TShockAPI.Commanding.V2
                 return CommandOutcome.Error(GetString("{0} has disabled incoming teleports.", target.Name));
             }
 
+            if (source.GetCurrentServer() != context.Server || target.GetCurrentServer() != context.Server)
+                return TravelCommand.ToPlayer(context, source, target, TravelCommand.Kind.Pair);
             if (!singleSourcePlayer.Teleport(target.TPlayer.Bottom, true)) {
                 return CommandOutcome.Empty;
             }
@@ -144,7 +150,7 @@ namespace TShockAPI.Commanding.V2
         [TShockCommand(nameof(Permissions.tpothers), PlayerScope = true)]
         public static CommandOutcome Execute(
             [FromAmbientContext] TSExecutionContext context,
-            [TSPlayerRef(nameof(PlayerTargetInvalidPlayerMessage), Modifiers = CommandParamModifiers.All | CommandParamModifiers.ServerScope, ConsumptionMode = TSPlayerConsumptionMode.GreedyPhrase)] TSPlayer playerTarget) {
+            [TSPlayerRef(nameof(PlayerTargetInvalidPlayerMessage), AcrossWorlds = true, Modifiers = CommandParamModifiers.All | CommandParamModifiers.ServerScope, ConsumptionMode = TSPlayerConsumptionMode.GreedyPhrase)] TSPlayer playerTarget) {
             var tsPlayer = context.Player!;
             if (playerTarget is TSPlayerAll allPlayers) {
                 if (!context.Executor.HasPermission(Permissions.tpallothers)) {
@@ -168,6 +174,8 @@ namespace TShockAPI.Commanding.V2
                 return outcomeBuilder.Build();
             }
 
+            if (playerTarget.GetCurrentServer() != context.Server)
+                return TravelCommand.ToPlayer(context, playerTarget, tsPlayer, TravelCommand.Kind.Here);
             if (!playerTarget.Teleport(tsPlayer.TPlayer.Bottom, true)) {
                 return CommandOutcome.Empty;
             }
@@ -344,11 +352,12 @@ namespace TShockAPI.Commanding.V2
         [IgnoreTrailingArguments]
         [TShockCommand(nameof(Permissions.warp), ServerScope = true)]
         public static CommandOutcome List(
+            [FromAmbientContext] TSExecutionContext context,
             [PageRef<WarpListPageSource>(
                 InvalidTokenMessage = nameof(PageNumberInvalidTokenMessage),
                 UpperBoundBehavior = PageRefUpperBoundBehavior.ValidateKnownCount)]
             int pageNumber = 1) {
-            var lines = CreateWarpListLines();
+            var lines = CreateWarpListLines(context.Server);
             return CommandOutcome.Page(
                 pageNumber,
                 lines,
@@ -423,12 +432,14 @@ namespace TShockAPI.Commanding.V2
         [TShockCommand(nameof(Permissions.warp), ServerScope = true)]
         public static CommandOutcome Send(
             [FromAmbientContext] TSExecutionContext context,
-            [TSPlayerRef(nameof(TargetPlayerInvalidPlayerMessage), Modifiers = CommandParamModifiers.ServerScope)] TSPlayer targetPlayer,
-            [WarpRef(nameof(WarpInvalidWarpMessage3), Name = "name", LookupMode = TSLookupMatchMode.ExactOnly)] Warp warp) {
+            [TSPlayerRef(nameof(TargetPlayerInvalidPlayerMessage), AcrossWorlds = true, Modifiers = CommandParamModifiers.ServerScope)] TSPlayer targetPlayer,
+            [RemainingText, WarpRef(nameof(WarpInvalidWarpMessage3), AcrossWorlds = true, Name = "name", LookupMode = TSLookupMatchMode.ExactOnly)] Warp warp) {
             if (!context.Executor.HasPermission(Permissions.tpothers)) {
                 return CommandOutcome.Error(GetString("You do not have access to this command."));
             }
 
+            if (targetPlayer.GetCurrentServer() != context.Server || warp.WorldID != context.Server!.Main.worldID.ToString())
+                return TravelCommand.ToWarp(context, targetPlayer, warp, true);
             if (!targetPlayer.Teleport(new Vector2(warp.Position.X * 16 + (targetPlayer.TPlayer.width / 2f), (warp.Position.Y + 3) * 16), true)) {
                 return CommandOutcome.Empty;
             }
@@ -445,7 +456,7 @@ namespace TShockAPI.Commanding.V2
         [TShockCommand(nameof(Permissions.warp), PlayerScope = true)]
         public static CommandOutcome ExecuteDefault(
             [FromAmbientContext] TSExecutionContext context,
-            [WarpRef(nameof(WarpInvalidWarpMessage3), Name = "name", LookupMode = TSLookupMatchMode.ExactOnly)]
+            [WarpRef(nameof(WarpInvalidWarpMessage3), AcrossWorlds = true, Name = "name", LookupMode = TSLookupMatchMode.ExactOnly)]
             [RemainingText] Warp? warp = null) {
             if (warp is null) {
                 if (context.Executor.HasPermission(Permissions.managewarp)) {
@@ -462,6 +473,8 @@ namespace TShockAPI.Commanding.V2
             }
 
             var tsPlayer = context.Player!;
+            if (warp.WorldID != context.Server!.Main.worldID.ToString())
+                return TravelCommand.ToWarp(context, tsPlayer, warp, false);
             if (!tsPlayer.Teleport(new Vector2(warp.Position.X * 16 + (tsPlayer.TPlayer.width / 2f), (warp.Position.Y + 3) * 16), true)) {
                 return CommandOutcome.Empty;
             }
@@ -472,18 +485,24 @@ namespace TShockAPI.Commanding.V2
         private sealed class WarpListPageSource : IPageRefSource<WarpListPageSource>
         {
             public static int? GetPageCount(PageRefSourceContext context) {
-                var lines = CreateWarpListLines();
+                var lines = CreateWarpListLines(context.Server);
                 return lines.Count == 0
                     ? null
                     : TSPageRefResolver.CountPages(lines.Count, CreateWarpListPageSettings());
             }
         }
 
-        private static List<string> CreateWarpListLines() {
+        private static List<string> CreateWarpListLines(UnifierTSL.Servers.ServerContext? server) {
+            var snapshot = TShock.Warps.Warps;
+            if (server == null || WorldTeleport.Provider?.Label(server) == null)
+                return PaginationTools.BuildLinesFromTerms(snapshot.Where(w => !w.IsPrivate &&
+                    (server == null || w.WorldID == server.Main.worldID.ToString())).Select(w => w.Name));
             return PaginationTools.BuildLinesFromTerms(
-                from warp in TShock.Warps.Warps
-                where !warp.IsPrivate
-                select warp.Name);
+                from map in WorldTeleport.Maps(server)
+                orderby "西中东".IndexOf(map.Label, StringComparison.Ordinal)
+                from warp in snapshot
+                where !warp.IsPrivate && warp.WorldID == map.World.Main.worldID.ToString()
+                select $"【{map.Label}】{warp.Name}");
         }
 
         private static PaginationTools.Settings CreateWarpListPageSettings() {

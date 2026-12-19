@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Globalization;
 using Terraria;
 using Terraria.ID;
@@ -432,7 +432,9 @@ namespace TShockAPI.Commanding
                     return CommandParamBindingResult.Failure(failure!, failureConsumedTokens);
                 }
 
-                players = [.. players.Where(player => ReferenceEquals(player.GetCurrentServer(), scope))];
+                players = [.. players.Where(player => attribute.AcrossWorlds
+                    ? WorldTeleport.Linked(scope, player.GetCurrentServer())
+                    : ReferenceEquals(player.GetCurrentServer(), scope))];
             }
 
             if (excludedCurrentPlayer is not null) {
@@ -656,7 +658,18 @@ namespace TShockAPI.Commanding
             var rawToken = attribute.LookupMode == TSLookupMatchMode.ExactOnly
                 ? token
                 : token.Trim();
-            List<Warp> exactMatches = [.. TShock.Warps.Warps
+            var snapshot = TShock.Warps.Warps;
+            if (attribute.AcrossWorlds && WorldTeleport.Provider?.Label(scope) != null) {
+                var destinations = WorldTeleport.Maps(scope).Select(m => (m.World.Main.worldID.ToString(), m.Label)).ToArray();
+                var found = WorldTeleport.Lookup(snapshot, destinations, rawToken);
+                if (found.Length > 1) {
+                    return CommandParamBindingResult.Failure(CommandOutcome.Error(
+                        "传送点重名，请在名称前加 西、中 或 东，例如 /warp 西 " + found[0].Name));
+                }
+                if (found.Length == 1) return CommandParamBindingResult.Success(found[0], ResolveConsumedTokens(context));
+                return CommandParamBindingResult.Failure(CommandOutcome.Error("未找到传送点，请用 /warp list 查看公开传送点。"));
+            }
+            List<Warp> exactMatches = [.. snapshot
                 .Where(warp => warp.WorldID == worldId && warp.Name.Equals(rawToken, StringComparison.OrdinalIgnoreCase))];
             if (exactMatches.Count == 1) {
                 return CommandParamBindingResult.Success(exactMatches[0], ResolveConsumedTokens(context));

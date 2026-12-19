@@ -156,6 +156,32 @@ Check(Save("east", false), "accept asynchronous save");
 queue.Dispose();
 Check(order.SequenceEqual(["west", "center", "failed", "retry", "east"]), "drain accepted jobs on shutdown");
 Check(!Save("late", true), "reject submission after shutdown");
+var path = Path.Combine(Path.GetTempPath(), $"warp-{Guid.NewGuid():N}.sqlite");
+try {
+    using var db = new LinqToDB.Data.DataConnection(LinqToDB.ProviderName.SQLiteMS, $"Data Source={path};Pooling=False");
+    var warps = new TShockAPI.DB.WarpManager(db);
+    Check(warps.Add("10", 100, 200, "港口") && warps.Add("20", 300, 400, "港口"), "same name across worlds");
+    Check(warps.Hide("20", "港口", true) && warps.Find("20", "港口")!.IsPrivate &&
+        !warps.Find("10", "港口")!.IsPrivate, "hide must scope by world");
+    Check(warps.Position("20", "港口", 123, 234) && warps.Find("10", "港口")!.Position.X == 100 &&
+        warps.Find("20", "港口")!.Position.X == 123, "move must scope by world");
+    Check(!warps.Add("20", 1, 1, "港口"), "no duplicates within a world");
+    var lookup = typeof(WorldTeleport).GetMethod("Lookup", BindingFlags.Static | BindingFlags.NonPublic)!;
+    TShockAPI.DB.Warp[] snapshot = [warps.Find("10", "港口")!, warps.Find("20", "港口")!,
+        new("30", default, "Rare Place", true), new("99", default, "副本")];
+    TShockAPI.DB.Warp[] Resolve(string text) => (TShockAPI.DB.Warp[])lookup.Invoke(null,
+        [snapshot, new[] { ("30", "中"), ("10", "西"), ("20", "东") }, text])!;
+    Check(Resolve("港口").Length == 2, "no implicit current-world tie break");
+    Check(Resolve("东 港口").Single().IsPrivate, "known private destination remains usable");
+    Check(Resolve("西   港口").Single().WorldID == "10", "qualified west independent of boot order");
+    Check(Resolve("中 港口").Length == 0, "no fallback on explicit direction");
+    Check(Resolve("副本").Length == 0, "no private instance in mainland routing");
+    Check(Resolve("rare place").Single().WorldID == "30" && Resolve("Rare").Length == 0, "exact phrase only");
+    Check(warps.Remove("10", "港口") && warps.Find("20", "港口") != null, "delete must scope by world");
+    warps.ReloadWarps();
+    Check(warps.Find("10", "港口") == null && warps.Find("20", "港口") is { IsPrivate: true, Position.X: 123 },
+        "world, position and privacy survive reload");
+} finally { File.Delete(path); }
 Console.WriteLine($"{count} command checks passed");
 
 sealed class ProbePlayer : TSPlayer {
