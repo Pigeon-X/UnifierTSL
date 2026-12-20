@@ -440,12 +440,18 @@ namespace TShockAPI
         /// <summary>Easy check if a player has any of IsDisabledForSSC, IsDisabledForStackDetection, IsDisabledForBannedWearable, or IsDisabledPendingTrashRemoval set. Or if they're not logged in and a login is required.</summary>
         /// <returns>If any of the checks that warrant disabling are set on this player. If true, Disable() is repeatedly called on them.</returns>
         public bool IsBeingDisabled() {
-            return IsDisabledForSSC
-            || IsDisabledForStackDetection
-            || IsDisabledForBannedWearable
-            || IsDisabledPendingTrashRemoval
-            || !IsLoggedIn && GetCurrentSettings().RequireLogin;
+            if (HasDisableFlag) return true;
+            if (IsLoggedIn) return false;
+            // A disconnect can clear this mapping before the next world tick.
+            // An unbound guest must never be treated as having passed login.
+            var world = GetCurrentServer();
+            return world == null || TShock.Config.GetServerSettings(world.Name).RequireLogin;
         }
+
+        private bool HasDisableFlag => IsDisabledForSSC || IsDisabledForStackDetection
+            || IsDisabledForBannedWearable || IsDisabledPendingTrashRemoval;
+
+        internal bool IsBeingDisabled(bool requireLogin) => HasDisableFlag || !IsLoggedIn && requireLogin;
 
         /// <summary>Checks to see if a player has hacked item stacks in their inventory, and messages them as it checks.</summary>
         /// <param name="shouldWarnPlayer">If the check should send a message to the player with the results of the check.</param>
@@ -1073,7 +1079,7 @@ namespace TShockAPI
         /// Gets the player's active state.
         /// </summary>
         public bool Active {
-            get { return TPlayer != null && TPlayer.active; }
+            get { return TPlayer is { active: true }; }
         }
 
         /// <summary>

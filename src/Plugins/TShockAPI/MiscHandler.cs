@@ -236,7 +236,8 @@ namespace TShockAPI
         }
 
         internal static bool OwnsActivePlayer(ServerContext server, TSPlayer player) =>
-            player.GetCurrentServer() == server && player.Active;
+            (uint)player.Index < (uint)Players.Length && ReferenceEquals(Players[player.Index], player)
+            && player.GetCurrentServer() == server && player.Active;
 
         /// <summary>OnUpdate - Called when ever the server ticks.</summary>
         /// <param name="args">args - EventArgs args</param>
@@ -409,7 +410,9 @@ namespace TShockAPI
                             player.IsDisabledForStackDetection = player.HasHackedItemStacks(shouldWarnPlayer: true);
                         }
 
-                        if (player.IsBeingDisabled()) {
+                        // The inventory pass can outlive a disconnect or world switch.
+                        // Use this world's settings, then recheck the slot before applying effects.
+                        if (player.IsBeingDisabled(setting.RequireLogin) && OwnsActivePlayer(server, player)) {
                             player.Disable(flags: flags);
                         }
                     }
