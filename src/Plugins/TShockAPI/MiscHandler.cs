@@ -585,33 +585,32 @@ namespace TShockAPI
         private static void OnSocketReset(ref ReadonlyNoCancelEventArgs<SocketResetEvent> args) {
             ref readonly var reset = ref args.Content;
             if (OwnsTerminatedSocket(reset.Server, reset.Who, reset.Socket))
-                LeavePlayer(reset.Who);
+                LeavePlayer(reset.Who, reset.Server);
         }
 
-        private static void OnLeave(ref ReadonlyNoCancelEventArgs<LeaveEvent> args) => LeavePlayer(args.Content.Who);
+        private static void OnLeave(ref ReadonlyNoCancelEventArgs<LeaveEvent> args) =>
+            LeavePlayer(args.Content.Who, args.Content.Server);
 
-        private static void LeavePlayer(int who) {
+        private static void LeavePlayer(int who, ServerContext server) {
             if (who >= Players.Length || who < 0) {
                 //Something not right has happened
                 return;
             }
 
             var tsplr = Players[who];
-            if (tsplr == null) {
+            // A delayed leave from another world must not end the current session or save its equipment.
+            if (tsplr == null || tsplr.Index != who || server == null ||
+                !ReferenceEquals(tsplr.GetCurrentServer(), server)) {
                 return;
             }
             DimensionTransfer.Leave(tsplr);
             tsplr.EndPersonalSession();
-            var server = tsplr.GetCurrentServer();
             // 保存时仍须拥有本槽位；摘除后旧 TSPlayer 无权再向此账号写入。
-            if (server != null && tsplr.ReceivedInfo && tsplr.CanSaveOnLeave &&
+            if (tsplr.ReceivedInfo && tsplr.CanSaveOnLeave &&
                 (!tsplr.Dead || tsplr.TPlayer.difficulty != 2) && !tsplr.SaveServerCharacterOnLeave())
                 server.Log.Error("[SSC] 离线角色保存失败。");
             Players[who] = null;
             tsplr.CancelTimedCommands();
-            if (server is null) {
-                return;
-            }
 
             //Reset toggle creative powers to default, preventing potential power transfer & desync on another user occupying this slot later.
 

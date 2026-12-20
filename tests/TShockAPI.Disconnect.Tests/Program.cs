@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using TShockAPI;
 using UnifierTSL.Servers;
+using UnifierTSL.Events.Core;
+using UnifierTSL.Events.Handlers;
 
 static T Stub<T>() where T : class => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
 int checks = 0;
@@ -69,6 +71,12 @@ socket.ApproveTermination();
 Check(!socket.IsActive && socket.State == 0, "termination clears the login state before reset");
 Check(isOwner(owner, p.Index, socket), "owner is inactive on transport teardown");
 Check(!isOwner(other, p.Index, socket), "wrong world");
+var onLeave = typeof(MiscHandler).GetMethod("OnLeave", BindingFlags.NonPublic | BindingFlags.Static)!
+    .CreateDelegate<LeaveHandler>();
+var stale = new LeaveEvent(p.Index, other);
+var staleArgs = new ReadonlyNoCancelEventArgs<LeaveEvent>(in stale);
+onLeave(ref staleArgs);
+Check(ReferenceEquals(TShock.Players[p.Index], p), "an old world's leave must not clear the current player");
 Check(!isOwner(owner, -1, socket), "bad slot");
 UnifierTSL.UnifiedServerCoordinator.globalClients[p.Index] = Stub<Terraria.RemoteClient>();
 Check(!isOwner(owner, p.Index, socket), "socket replaced");
@@ -87,8 +95,11 @@ for (int mask = 0; mask < 64; mask++)
     Check(disabled(p, requireLogin) == ((mask & 15) != 0 || (!p.IsLoggedIn && requireLogin)), "login and disable flags");
 }
 MaterialPacketTests.Run(p, owner, entity, socket, Check);
+CritterPacketTests.Run(p, owner, entity, Check);
 Console.WriteLine($"PASS {checks} checks");
 return 0;
+
+delegate void LeaveHandler(ref ReadonlyNoCancelEventArgs<LeaveEvent> args);
 
 sealed class TestPlayer : TSPlayer
 {

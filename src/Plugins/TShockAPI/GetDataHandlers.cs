@@ -1687,29 +1687,37 @@ namespace TShockAPI
             }
         }
 
+        private static bool CanCatchCritter(Player player, NPC npc) {
+            if (player.dead || npc.catchItem <= 0 || player.inventory == null ||
+                (uint)player.selectedItem >= (uint)player.inventory.Length ||
+                player.inventory[player.selectedItem] is not {
+                    stack: > 0, type: ItemID.BugNet or ItemID.GoldenBugNet or ItemID.FireproofBugNet
+                })
+                return false;
+
+            // The client tests the swing hitbox. Allow for motion between control and catch
+            // packets, measuring to the nearest edge of the NPC rather than its centre.
+            const float maxReach = 8 * 16;
+            var delta = player.Center - npc.Center;
+            float dx = Math.Max(0, Math.Abs(delta.X) - npc.width * 0.5f);
+            float dy = Math.Max(0, Math.Abs(delta.Y) - npc.height * 0.5f);
+            return dx * dx + dy * dy <= maxReach * maxReach;
+        }
+
         private static void HandleCatchNpc(ref ReceivePacketEvent<BugCatching> args) {
-            var tsPlayer = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
-            var setting = TShock.Config.GetServerSettings(server.Name);
-
             var npcID = args.Packet.NPCSlot;
-            if ((uint)npcID >= Terraria.Main.maxNPCs || server.Main.npc[npcID] is not { active: true }) {
-                args.HandleMode = PacketHandleMode.Cancel;
-                args.StopPropagation = true;
-                return;
-            }
+            if ((uint)npcID < Terraria.Main.maxNPCs && server.Main.npc[npcID] is { active: true } npc &&
+                args.GetTSPlayer() is { } tsPlayer && ReferenceEquals(tsPlayer.GetCurrentServer(), server) &&
+                server.Main.player[args.Who] is { active: true } player) {
+                if (CanCatchCritter(player, npc) && !tsPlayer.IsBeingDisabled())
+                    return;
 
-            if (server.Main.npc[npcID]?.catchItem == 0) {
-                server.Log.Debug(GetString("GetDataHandlers / HandleCatchNpc catch zero {0}", tsPlayer.Name));
-                server.Main.npc[npcID].active = true;
-                server.NetMessage.SendData((int)PacketTypes.NpcUpdate, -1, -1, NetworkText.Empty, npcID);
-                { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
+                // A vanilla client hides the NPC locally before requesting the catch.
+                tsPlayer.SendData(PacketTypes.NpcUpdate, "", npcID);
             }
-
-            if (tsPlayer.IsBeingDisabled()) {
-                server.Log.Debug(GetString("GetDataHandlers / HandleCatchNpc rejected catch npc {0}", tsPlayer.Name));
-                { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
-            }
+            args.HandleMode = PacketHandleMode.Cancel;
+            args.StopPropagation = true;
         }
 
         private static void HandleTeleportationPotion(ref ReceivePacketEvent<TeleportationPotion> args) {
