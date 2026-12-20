@@ -220,6 +220,8 @@ internal static class TransitTests
         Expect("ssc-commit", "Applied");
         check(!city.IsLoggedIn && city.Logouts == 1 && city.TPlayer.Items.All(i => i.NetId == 0) &&
             city.Ssc.Source == SscSource.Rejected && !city.MayExportPersonal(), "交出后清空且不能二次导出");
+        check(city.RestrictPersonalMaterials && guest.RestrictPersonalMaterials &&
+            !city.CanUsePaidBlueprint && !guest.CanUsePaidBlueprint, "交接两端物资限制");
         check(guest.PrivateInventory, "交接后的个人角色不允许查实时物品");
         check(guest.UsesPersonalCharacter && guest.IsLoggedIn && guest.Completed == 1 && guest.Synced == 1 &&
             guest.World.Sent == 1 && guest.TPlayer.usedAmbrosia && guest.TPlayer.CurrentLoadoutIndex == 1 &&
@@ -246,11 +248,14 @@ internal static class TransitTests
             next.CaptureJoin(next.World, true);
             check(next.PreparePersonal(next.Visit!, new(1, next.Name, "superadmin"), TShock.Groups.Admin),
                 "两 SSC 个人准入");
+            check(next.RestrictPersonalMaterials && !next.CanUsePaidBlueprint, "预检至实际交付之间受限");
             Expect("ssc-ready", "Ready");
             Expect("ssc-commit", "Applied");
             Select(policy);
             next.State = 10;
             next.ExpirePersonal(long.MaxValue);
+            check(owner.RestrictPersonalMaterials && next.RestrictPersonalMaterials && !next.CanUsePaidBlueprint,
+                "两 SSC 换服完成后仍按个人档限制");
             check(next.World.ServerSideCharacter && next.MayExportPersonal() && !next.CanSaveServerCharacter &&
                 !next.SaveServerCharacter() && next.TPlayer.Items.SequenceEqual(items) && next.TPlayer.usedAmbrosia &&
                 !owner.IsLoggedIn && owner.TPlayer.Items.All(i => i.NetId == 0), "跨 SSC 不覆盖服档、不复制回退");
@@ -287,6 +292,7 @@ internal static class TransitTests
             city.TPlayer.Items[349].NetId == 901 && city.TPlayer.Items[24].NetId == 61 &&
             city.TPlayer.Items[216].Stack == 8 && !city.CanSaveServerCharacter,
             "已授权 SSC 回非 SSC 主城，保持变化、不重建首次来源");
+        check(city.RestrictPersonalMaterials && !city.CanUsePaidBlueprint, "非 SSC 回城沿用个人限制");
         city.Policy = false;
         check(!city.CheckPersonalCharacter(true) && !city.IsLoggedIn &&
             city.TPlayer.Items.All(i => i.NetId == 0), "目标映射撤销清空");

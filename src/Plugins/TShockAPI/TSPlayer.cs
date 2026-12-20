@@ -1285,6 +1285,7 @@ namespace TShockAPI
         /// Logs the player out of an account.
         /// </summary>
         public void Logout() {
+            materialAccount = null;
             PlayerHooks.OnPlayerLogout(this);
             var server = GetCurrentServer();
             if (server.Main.ServerSideCharacter) {

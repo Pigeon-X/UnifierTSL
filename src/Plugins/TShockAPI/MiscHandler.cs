@@ -72,6 +72,7 @@ namespace TShockAPI
             UnifierApi.EventHub.Netplay.SocketResetEvent.Register(OnSocketReset, HandlerPriority.Normal + 1);
             UnifierApi.EventHub.Chat.MessageEvent.Register(OnMessage, HandlerPriority.Higher + 1);
             NetPacketHandler.ProcessPacketEvent.Register(OnGetData, HandlerPriority.Higher + 1);
+            TShock.DisposingEvent += DetachPacketHandler;
             On.Terraria.NetMessageSystemContext.greetPlayer += OnGreetPlayer;
             On.Terraria.NPC.StrikeNPC += OnStrikeNpc;
             On.Terraria.Projectile.SetDefaults += OnProjectileSetDefaults;
@@ -309,6 +310,7 @@ namespace TShockAPI
             foreach (TSPlayer player in Players) {
                 if (player != null && OwnsActivePlayer(server, player)) {
                     if (!player.CheckPersonalCharacter(recheckAccount: true)) continue;
+                    player.NotifyMaterialPolicy(server);
                     Bouncer.PruneProjectiles(player);
                     if (player.TilesDestroyed != null) {
                         if (player.TileKillThreshold >= setting.TileKillThreshold) {
@@ -813,12 +815,19 @@ namespace TShockAPI
             }
         }
 
+        private static void DetachPacketHandler() {
+            TShock.DisposingEvent -= DetachPacketHandler;
+            NetPacketHandler.ProcessPacketEvent.UnRegister(OnGetData);
+        }
+
         private static void OnGetData(ref ReadonlyEventArgs<ProcessPacketEvent> args) {
             if (args.Content.EventType == ProcessPacketEventType.BeforeAllLogic &&
                 Players[args.Content.ReceiveFrom.ID] is { } candidate &&
                 (candidate.Ssc.Source == SscSource.Rejected ||
                  candidate.AwaitingPersonal && args.Content.RawData is not [67, 0, 0, ..] ||
-                 candidate.BlockEarlyCharacter(args.Content.RawData[0]))) {
+                 args.Content.RawData.IsEmpty ||
+                 candidate.BlockEarlyCharacter(args.Content.RawData[0]) ||
+                 candidate.BlockMaterialPacket(args.Content.Server, args.Content.RawData))) {
                 args.Handled = args.StopPropagation = true;
                 return;
             }

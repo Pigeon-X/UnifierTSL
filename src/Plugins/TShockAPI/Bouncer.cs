@@ -297,6 +297,7 @@ namespace TShockAPI
             On.Terraria.Player.PickTile += OnPlayerPickTile;
             On.Terraria.Projectile.Kill_DirtAndFluidProjectiles_RunDelegateMethodPushUpForHalfBricks += OnProjectileDirtFluidKill;
             On.Terraria.GameContent.CraftingRequestsSystemContext.CanCraftFromChest += OnChestCraftRequest;
+            TShock.DisposingEvent += DetachChestHooks;
 
             //HookEvents.Terraria.Projectile.Kill_DirtAndFluidProjectiles_RunDelegateMethodPushUpForHalfBricks += OnProjectileDirtFluidKill;
             //HookEvents.Terraria.GameContent.CraftingRequests.CanCraftFromChest += OnChestCraftRequest;
@@ -622,17 +623,19 @@ namespace TShockAPI
             #endregion Whitelist
         }
 
+        private void DetachChestHooks() {
+            TShock.DisposingEvent -= DetachChestHooks;
+            On.OTAPI.HooksSystemContext.ChestSystemContext.InvokeQuickStack -= OnQuickStack;
+            On.Terraria.GameContent.CraftingRequestsSystemContext.CanCraftFromChest -= OnChestCraftRequest;
+        }
+
         private bool OnQuickStack(On.OTAPI.HooksSystemContext.ChestSystemContext.orig_InvokeQuickStack orig, OTAPI.HooksSystemContext.ChestSystemContext self, int playerId, Item item, int chestIndex) {
             var server = self.root.ToServer();
+            if ((uint)playerId >= TShock.Players.Length || TShock.Players[playerId] is not { } plr ||
+                !MiscHandler.OwnsActivePlayer(server, plr) || plr.RestrictPersonalMaterials) return false;
             var Main = server.Main;
             var settings = TShock.Config.GetServerSettings(server.Name);
-
             var id = chestIndex;
-            var plr = TShock.Players[playerId];
-
-            if (plr is not { Active: true }) {
-                return false;
-            }
 
             if (plr.IsBeingDisabled()) {
                 server.Log.Debug(GetString("Bouncer / OnQuickStack rejected from disable from {0}", plr.Name));
@@ -3560,9 +3563,13 @@ namespace TShockAPI
 
         private bool OnChestCraftRequest(On.Terraria.GameContent.CraftingRequestsSystemContext.orig_CanCraftFromChest orig, Terraria.GameContent.CraftingRequestsSystemContext self, Chest chest, int whoAmI) {
 
-            var player = TShock.Players[whoAmI];
-            if (player is not { Active: true }) {
-                return false;
+            if ((uint)whoAmI >= TShock.Players.Length || TShock.Players[whoAmI] is not { } player ||
+                !MiscHandler.OwnsActivePlayer(self.root.ToServer(), player)) return false;
+            // 仅本人四仓保留原逻辑。拒绝世界箱时由原生合成流程处理失败及退料。
+            if (player.RestrictPersonalMaterials) {
+                var avatar = player.TPlayer;
+                if (!ReferenceEquals(chest, avatar.bank) && !ReferenceEquals(chest, avatar.bank2) &&
+                    !ReferenceEquals(chest, avatar.bank3) && !ReferenceEquals(chest, avatar.bank4)) return false;
             }
 
             if (player.IsBeingDisabled()) {

@@ -35,7 +35,7 @@ static object[] Row(SqliteConnection c, int id)
 }
 TSPlayer Join(int slot, bool direct = true, int missing = -1, Action<SscJoinEvidence>? change = null, bool city = false)
 {
-    var p = TShock.Players[slot] = new TSPlayer { Index = slot };
+    var p = TShock.Players[slot] = new TSPlayer { Index = slot, FinishedHandshake = true };
     DimensionTransfer.Enabled = !direct || city;
     DimensionTransfer.Live = !direct;
     p.LocalCity = city;
@@ -70,6 +70,7 @@ Check(original.Length > 35, "旧档逐列读取");
 var disabled = Join(0);
 Check(!DimensionTransfer.PersonalCandidate && Login(disabled, 1, true) && !disabled.UsesPersonalCharacter &&
     disabled.Restores == 1 && disabled.CanSaveServerCharacter, "默认关闭时使用普通 SSC");
+Check(!disabled.RestrictPersonalMaterials && disabled.CanUsePaidBlueprint, "默认关闭时超管也按普通档结算");
 var oldTransfer = Join(0, false);
 Check(Login(oldTransfer, 1, true, true) && oldTransfer.Restores == 1 &&
     !oldTransfer.UsesPersonalCharacter && oldTransfer.CanSaveServerCharacter, "未启用候选的目标服不拦截原生服档");
@@ -104,18 +105,23 @@ Check(!personal.TryUploadJoin(out _) && !personal.CanRestoreSsc && personal.Rest
 personal.World = new();
 Check(personal.PrivateInventory, "单人档不公开实时物品");
 Check(personal.UsesPersonalCharacter && personal.CheckPersonalCharacter(), "换图");
+MaterialTests.Personal(personal, Check);
 var normal = Join(1);
 normal.World = personal.World;
 normal.PermissionOverride = false;
 Check(Login(normal, 2, true) && normal.CanSaveServerCharacter && normal.TPlayer.Items[0].NetId == 7, "有效拒绝及直连新档");
 Check(!normal.PrivateInventory, "本服 SSC 可按原规则查包");
+MaterialTests.Server(normal, Check);
 normal.TPlayer.Items[0] = new(88);
 normal.PermissionOverride = true;
 Check(TSPlayer.SaveCharacters(normal.World) == (1, 1, 0), "提权不换档与混合批量保存");
 Check(db.GetPlayerData(normal, 2).inventory[0].NetId == 88, "普通档实际写入");
+Check(!normal.RestrictPersonalMaterials && normal.CanUsePaidBlueprint, "普通档在线升权不改变物资策略");
+normal.FinishedHandshake = personal.FinishedHandshake = false;
 normal.State = personal.State = 0;
 normal.TPlayer.Items[0] = new(89);
 Check(!normal.SaveServerCharacterOnLeave(), "未完成握手不得在退出时保存");
+Check(!normal.CanUsePaidBlueprint && !personal.CanUsePaidBlueprint, "离线保存例外不能用于结算");
 normal.FinishedHandshake = personal.FinishedHandshake = true;
 Check(!personal.SaveServerCharacterOnLeave() && original.SequenceEqual(Row(first, 1)), "个人档离线不写原档");
 Check(!normal.CanSaveServerCharacter && !normal.SaveServerCharacter(), "终止时插件仍不能交易或保存");
@@ -127,16 +133,18 @@ Check(normal.TryUploadJoin(out _) && db.GetPlayerData(normal, 2).inventory[^1].N
 normal.DataWhenJoined = new(false);
 Check(!normal.TryUploadJoin(out _), "替换快照拒绝");
 normal.Account = new(3, normal.Name);
-Check(!normal.SaveServerCharacter(), "账号变化");
+Check(!normal.SaveServerCharacter() && !normal.CanUsePaidBlueprint, "账号变化");
 normal.Account = new(2, normal.Name);
 normal.Name = "合成乙";
-Check(!normal.CanSaveServerCharacter, "角色变化");
+Check(!normal.CanSaveServerCharacter && !normal.CanUsePaidBlueprint, "角色变化");
 normal.Name = "合成甲";
 var fresh = Join(1);
 Check(!normal.SaveServerCharacter() && !fresh.CanSaveServerCharacter, "槽位复用");
+Check(!normal.CanUsePaidBlueprint && !fresh.CanUsePaidBlueprint, "新旧连接不能沿用原结算资格");
 personal.PermissionOverride = false;
 Check(!personal.CheckPersonalCharacter() && !personal.IsLoggedIn && personal.Disconnects == 1 &&
     personal.Logouts == 1 && !personal.SaveServerCharacter() && !personal.CheckPersonalCharacter(), "撤权只中止一次");
+Check(personal.RestrictPersonalMaterials && !personal.CanUsePaidBlueprint, "撤权后离线窗口仍受限");
 Check(original.SequenceEqual(Row(first, 1)), "旧档所有列不变");
 
 var untrusted = Join(2);
@@ -157,6 +165,8 @@ Check(b.SaveServerCharacter(), "服二保存");
 TShock.CharacterDB = db;
 var back = Join(2, false);
 Check(Login(back, 1, false, true) && back.TPlayer.Items[0].NetId == 501, "返回服一");
+back.EndPersonalSession();
+Check(!back.CanUsePaidBlueprint && back.CanSaveOnLeave, "开始离线清理后只保留最后保存资格");
 var bad = Join(2, false);
 bad.FailRestore = true;
 Check(!Login(bad, 1, false, true) && !bad.IsLoggedIn && !bad.SaveServerCharacter(), "恢复失败禁止写回");
@@ -164,6 +174,7 @@ Check(!Login(bad, 1, false, true) && !bad.IsLoggedIn && !bad.SaveServerCharacter
 var city = Join(3, city: true);
 Check(Login(city, 3, true) && city.HasCompleteCityUplink && !city.UsesPersonalCharacter &&
     !city.CanUploadJoin && !city.CanSaveServerCharacter && city.Restores == 0, "主城完整上行只读观察");
+Check(city.RestrictPersonalMaterials && !city.CanUsePaidBlueprint, "主城核验的上行个人档");
 Check(city.CollectJoin(city.World) == null, "世界请求封口");
 city.TPlayer.Items[7] = new(501);
 Check(city.CheckPersonalCharacter() && city.HasCompleteCityUplink, "选角后活动不重用首帧物品");
@@ -176,6 +187,7 @@ for (int slot = 0; slot < NetItem.MaxInventory; slot++) {
 city = Join(3, city: true);
 city.PermissionOverride = true;
 Check(Login(city, 3, false) && !city.HasCompleteCityUplink, "主城普通组即使具备权限也不建立来源");
+Check(!city.RestrictPersonalMaterials && !city.CanUsePaidBlueprint, "普通非 SSC 维持原行为且不可扣 SSC");
 city = Join(3, city: true);
 city.PermissionOverride = false;
 Check(Login(city, 3, true) && !city.HasCompleteCityUplink, "主城有效拒绝");
@@ -187,6 +199,7 @@ TShock.UserAccounts.Revoked = true;
 Check(city.CheckPersonalCharacter(true) && !city.HasCompleteCityUplink && city.IsLoggedIn, "主城持久撤权清除来源不改变主城玩法");
 TShock.UserAccounts.Revoked = false;
 Check(city.CheckPersonalCharacter(true) && !city.HasCompleteCityUplink, "同次连接升权不恢复来源");
+Check(city.RestrictPersonalMaterials && !city.CanUsePaidBlueprint, "主城失去来源许可不能释放已携带物品");
 var direct = Join(3);
 Check(Login(direct, 3, true), "直连撤权准备");
 TShock.UserAccounts.Revoked = true;
@@ -197,6 +210,7 @@ var forged = Join(3);
 forged.PermissionOverride = true;
 Check(forged.BeginCharacterLogin(forged.World, new(3, forged.Name, "superadmin"), new SuperAdminGroup(),
     false, true, out _) && !forged.UsesPersonalCharacter, "非注册基础组不能冒充超管");
+Check(!forged.RestrictPersonalMaterials && forged.CanUsePaidBlueprint, "伪同名组仍然是本服档");
 var home = Join(3);
 home.World.ServerSideCharacter = false;
 Check(Login(home, 1, true) && !home.UsesPersonalCharacter && home.Restores == 0 && !home.CanSaveServerCharacter, "非 SSC");
@@ -217,6 +231,12 @@ Check(Login(granted, 4, true) && granted.UsesPersonalCharacter && granted.Warnin
     Row(first, 4).Length == 0, "已核验超级管理员单人分支不要求已有 SSC");
 var replacement = Join(4);
 Check(!granted.CheckPersonalCharacter() && granted.Logouts == 0 && replacement.Disconnects == 0, "旧槽撤权不影响新连接");
+Check(Login(replacement, 4, false) && !replacement.RestrictPersonalMaterials && replacement.CanUsePaidBlueprint,
+    "原个人档同槽重连普通 SSC");
+DimensionTransfer.SessionEpoch = null;
+Check(!replacement.CanUsePaidBlueprint && granted.RestrictPersonalMaterials, "停机禁止结算");
+DimensionTransfer.SessionEpoch = new();
+Check(!replacement.CanUsePaidBlueprint, "重新加载不能复用旧资格");
 var failUpload = Join(5);
 Check(Login(failUpload, 5, false), "上传故障准备");
 failUpload.FailRestore = true;

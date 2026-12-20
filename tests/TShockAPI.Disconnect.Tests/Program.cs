@@ -86,6 +86,7 @@ for (int mask = 0; mask < 64; mask++)
     bool requireLogin = (mask & 32) != 0;
     Check(disabled(p, requireLogin) == ((mask & 15) != 0 || (!p.IsLoggedIn && requireLogin)), "login and disable flags");
 }
+MaterialPacketTests.Run(p, owner, entity, socket, Check);
 Console.WriteLine($"PASS {checks} checks");
 return 0;
 
@@ -93,5 +94,9 @@ sealed class TestPlayer : TSPlayer
 {
     public TestPlayer() : base(0) { }
     public ServerContext? World;
+    public List<(int, int, int, int)>? Sent;
+    public override void SendData(TrProtocol.MessageID msgType, string text, int number, float number2,
+        float number3, float number4, int number5) =>
+        (Sent ??= []).Add(((int)msgType, number, (int)number2, (int)number3));
     public override ServerContext GetCurrentServer() => World!;
 }

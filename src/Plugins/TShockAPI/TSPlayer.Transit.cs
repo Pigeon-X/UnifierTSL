@@ -112,6 +112,7 @@ public partial class TSPlayer
     // 离线后旧 TSPlayer 不能重新成为来源，也不能触碰已复用槽位。
     internal void EndPersonalSession()
     {
+        materialAccount = null;
         pendingPersonal?.Close();
         pendingPersonal = null;
         releaseDeadline = incomingDeadline = 0;
@@ -160,7 +161,7 @@ public partial class TSPlayer
             var server = GetCurrentServer();
             SscImage.Decode(bytes, data, TPlayer.difficulty, out var hideMisc);
             if (!Ssc.AcceptPersonal(account.ID, Name, visit)) return false;
-            Account = personalAccount = account;
+            Account = personalAccount = materialAccount = account;
             Group = targetGroup;
             personalWorldSsc = server.Main.ServerSideCharacter;
             TPlayer.hideMisc = hideMisc;

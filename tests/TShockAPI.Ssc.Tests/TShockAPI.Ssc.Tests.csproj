@@ -8,7 +8,7 @@
     <Lib>$(UtslRuntimeDir)/plugins/TShockAPI/lib</Lib>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(Api)/DimensionPipe.Ssc.cs;$(Api)/SscTransit.cs;$(Api)/SscLocalPeer.cs;$(Api)/SscImage.cs;$(Api)/TSPlayer.Transit.cs;$(Api)/SscSession.cs;$(Api)/DimensionPipe.cs;$(Api)/SscAdmission.cs;$(Api)/TSPlayer.Ssc.cs;$(Api)/NetItem.cs;$(Api)/DB/CharacterManager.cs;$(Api)/DB/DataConnectionFactory.cs" />
+    <Compile Include="$(Api)/DimensionPipe.Ssc.cs;$(Api)/SscTransit.cs;$(Api)/SscLocalPeer.cs;$(Api)/SscImage.cs;$(Api)/TSPlayer.Transit.cs;$(Api)/SscSession.cs;$(Api)/DimensionPipe.cs;$(Api)/SscAdmission.cs;$(Api)/TSPlayer.Ssc.cs;$(Api)/TSPlayer.Materials.cs;$(Api)/NetItem.cs;$(Api)/DB/CharacterManager.cs;$(Api)/DB/DataConnectionFactory.cs" />
     <Reference Include="$(Lib)/linq2db.dll;$(Lib)/Microsoft.Data.Sqlite.dll;$(Lib)/SQLitePCLRaw.*.dll;$(Lib)/MySql.Data.dll;$(Lib)/Npgsql.dll;$(UtslRuntimeDir)/lib/Newtonsoft.Json.dll" />
     <None Include="$(UtslRuntimeDir)/plugins/TShockAPI/runtimes/win-x64/native/e_sqlite3.dll" Link="e_sqlite3.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -12,8 +12,9 @@ namespace UnifierTSL.Servers
         public ServerContext Main => this;
         public ServerContext NetMessage => this;
         public ServerContext Log => this;
-        public bool ServerSideCharacter = true;
+        public bool ServerSideCharacter = true, IsRunning = true;
         public int Sent;
+        public Terraria.Item[] item = new Terraria.Item[401];
         public void SendData(int type, int index) => Sent++;
         public int Errors;
         public void Error(string error) => Errors++;
@@ -24,9 +25,9 @@ namespace Terraria
 {
     public class Item
     {
-        public int type, stack;
+        public int type, stack, playerIndexTheItemIsReservedFor;
         public byte prefix;
-        public bool favorited;
+        public bool favorited, active;
         public Action? Clear;
         public void TurnToAir(ServerContext server) => Clear?.Invoke();
         public Item Clone() => new();
@@ -94,6 +95,7 @@ namespace TShockAPI
     internal static class DimensionTransfer
     {
         public static bool PersonalCandidate, Live, Enabled;
+        public static object? SessionEpoch = new();
         public static TransferConfig? Active;
         public static TSPlayer? LocalPlayer(Socket socket) =>
             TShock.Players.FirstOrDefault(p => p != null && ReferenceEquals(p.Socket, socket));
@@ -110,7 +112,7 @@ namespace TShockAPI
     }
     public sealed class SuperAdminGroup() : Group(true);
     internal static class Permissions { public const string ignorestackhackdetection = "stack", usebanneditem = "ban"; public const string bypassssc = "tshock.ignore.ssc"; }
-    internal enum PacketTypes { WorldInfo = 7 }
+    internal enum PacketTypes { PlayerSlot = 5, WorldInfo = 7, ChestOpen = 33 }
     internal enum ConnectionState { RequestingWorldData = 3, Complete = 10 }
     public class Group(bool bypass)
     {
@@ -124,7 +126,14 @@ namespace TShockAPI
         internal SscVisit? Visit;
         internal TransferIdentity? Identity;
         public bool Dead, Active = true, Policy = true, LoginFailsBySsi, IsDisabledForStackDetection, IsDisabledForBannedWearable;
-        public bool IsBeingDisabled() => IsDisabledForSSC;
+        public bool IsBeingDisabled() => IsDisabledForSSC || IsDisabledForStackDetection || IsDisabledForBannedWearable || IsDisabledPendingTrashRemoval;
+        internal readonly List<(int Packet, int Who, int Slot, int Flag)> Replies = [];
+        internal Action? AfterReply;
+        internal void SendData(PacketTypes type, string text, int number, float slot = 0, float flag = 0)
+        {
+            Replies.Add(((int)type, number, (int)slot, (int)flag));
+            AfterReply?.Invoke();
+        }
         public int TravelRevision, ActiveChest = -1, Completed, Synced;
         public Terraria.Item ItemInHand = new();
         public Action? Post;
@@ -154,7 +163,7 @@ namespace TShockAPI
         public NetItem[] Items = Enumerable.Range(1, NetItem.MaxInventory).Select(i => new NetItem(i, 3, 2, true)).ToArray();
         public byte difficulty, hideMisc;
         public int statLife = 100, chest = -1;
-        public bool active = true, dead;
+        public bool active = true, dead, ghost;
         public Terraria.Item[] inventory, armor = [], dye = [], miscEquips = [], miscDyes = [];
         public Terraria.Item trashItem = new();
         public sealed class Bank { public Terraria.Item[] item = []; }

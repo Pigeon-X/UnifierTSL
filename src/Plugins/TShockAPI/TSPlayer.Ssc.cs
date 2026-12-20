@@ -186,6 +186,8 @@ public partial class TSPlayer
                 SendWarningMessage("本次使用单人角色，不读取或保存本服 SSC。");
             IsDisabledForSSC = false;
             IsLoggedIn = true;
+            materialAccount = account;
+            cityPersonalInventory |= completeCityUplink;
             committed = true;
             return true;
         }

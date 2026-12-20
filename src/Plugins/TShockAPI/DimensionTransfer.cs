@@ -28,6 +28,8 @@ internal static class DimensionTransfer
     private static DimensionPipe? pipe;
     private static volatile bool invalid;
     private static bool required;
+    private static volatile object? sessionEpoch;
+    internal static object? SessionEpoch => invalid ? null : sessionEpoch;
     internal static bool PersonalCandidate { get; private set; }
     internal static bool Live => invalid || config?.Live == true;
     internal static bool Enabled => invalid || config != null;
@@ -40,6 +42,7 @@ internal static class DimensionTransfer
             PersonalCandidate = TShock.ServerSideCharacterConfig.Settings.EnablePersonalSscCandidate;
             required = requiresProvider;
             invalid = required;
+            if (!required) sessionEpoch = new();
         }
     }
 
@@ -51,6 +54,7 @@ internal static class DimensionTransfer
             config = policy;
             pipe = next;
             next.Start();
+            sessionEpoch = new();
             invalid = false;
             return new Registration(next);
         }
@@ -66,6 +70,7 @@ internal static class DimensionTransfer
 
     internal static void Stop() {
         lock (Gate) {
+            sessionEpoch = null;
             invalid = required;
             pipe?.Dispose();
             pipe = null;
