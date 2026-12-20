@@ -34,6 +34,27 @@ internal static class TransitTests
 
     internal static void Run(Action<bool,string> check, Func<TSPlayer> joinCity, CharacterManager other)
     {
+        int reads = 0;
+        uint Growing(byte[]? data, ref int size, int family)
+        {
+            reads++;
+            if (data == null) { size = 28; return 122; }
+            if (reads == 2) { size = 52; return 122; }
+            return 0;
+        }
+        check(SscLocalPeer.ReadSnapshot(2, Growing, out int capacity) is { Length: 52 } &&
+            reads == 3 && capacity == 52, "连接增长只采用最后一次完整快照");
+        foreach (var result in new[] { 0u, 5u, 122u }) {
+            reads = 0;
+            uint FailedRead(byte[]? data, ref int size, int family)
+            {
+                reads++;
+                size += 56;
+                return data == null ? 122 : result;
+            }
+            check(SscLocalPeer.ReadSnapshot(23, FailedRead, out _) == null &&
+                reads == (result == 122 ? 4 : 2), "长度异常、读取失败或持续增长时拒绝 " + result);
+        }
         using var a = new Link();
         using var b = new Link();
         using var c = new Link();

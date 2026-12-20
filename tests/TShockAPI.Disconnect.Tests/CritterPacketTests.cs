@@ -63,6 +63,17 @@ internal static class CritterPacketTests
                 }
             }
             npc.position = new(1020, 1010);
+            // 与原版 ItemCheck_CatchCritters 对齐。普通虫网不能抓熔岩鱼饵。
+            int bait = Array.FindIndex(ItemID.Sets.IsLavaBait, value => value);
+            check(bait > 0, "OTAPI lava bait table");
+            npc.catchItem = checked((short)bait);
+            net.type = ItemID.BugNet;
+            Expect(false, "ordinary net cannot catch lava bait");
+            net.type = ItemID.GoldenBugNet;
+            Expect(true, "golden net catches lava bait");
+            net.type = ItemID.FireproofBugNet;
+            Expect(true, "fireproof net catches lava bait");
+            npc.catchItem = ItemID.Worm;
             net.stack = 0;
             Expect(false, "empty stack");
             net.stack = 1;

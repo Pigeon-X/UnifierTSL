@@ -77,7 +77,7 @@ namespace TShockAPI
 
     internal static class TShock
     {
-        public static readonly TSPlayer?[] Players = new TSPlayer[8];
+        public static readonly TSPlayer?[] Players = new TSPlayer[200];
         public static CharacterManager CharacterDB = null!;
         public static class Groups
         {

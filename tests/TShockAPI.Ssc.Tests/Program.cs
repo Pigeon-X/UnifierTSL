@@ -63,6 +63,41 @@ static bool Login(TSPlayer p, int id, bool bypass, bool transfer = false) =>
 
 var db = TShock.CharacterDB = Store(first);
 var other = Store(second);
+if (args is ["--offline-load"]) {
+    // Single-threaded, in-memory only. No sockets, named pipes or external databases.
+    DimensionTransfer.PersonalCandidate = true;
+    var times = new List<double>();
+    foreach (var store in new[] { db, other })
+        for (int id = 1; id <= TShock.Players.Length; id++)
+            Check(store.SeedInitialData(new UserAccount(id, id == 1 ? "合成甲" : $"模拟{id}")), "初始化");
+    var protectedRows = new[] { Row(first, 1), Row(second, 1) };
+    for (int round = 0; round < 10; round++) {
+        int server = round % 2;
+        TShock.CharacterDB = server == 0 ? db : other;
+        var world = new UnifierTSL.Servers.ServerContext { ServerSideCharacter = true };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < TShock.Players.Length; i++) {
+            var player = Join(i);
+            player.World = world;
+            if (i != 0) player.Name = $"模拟{i + 1}";
+            Check(Login(player, i + 1, i == 0), "登录");
+            Check(player.UsesPersonalCharacter == (i == 0), "角色来源");
+            if (i > 0 && round >= 2)
+                Check(player.TPlayer.Items[0].NetId == 100 + round - 2 + i, "本服上次退出存档");
+            player.TPlayer.Items[0] = new(100 + round + i);
+        }
+        Check(TSPlayer.SaveCharacters(world) == (199, 1, 0), "批量保存");
+        foreach (var player in TShock.Players) {
+            player!.State = 0;
+            Check(player.SaveServerCharacterOnLeave() == (player.Index != 0), "离线保存");
+        }
+        Check(protectedRows[server].SequenceEqual(Row(server == 0 ? first : second, 1)), "原超管档不变");
+        times.Add(watch.Elapsed.TotalMilliseconds);
+    }
+    times.Sort();
+    Console.WriteLine($"PASS offline players=200 rounds=10 stores=2 checks={checks} slots={NetItem.MaxInventory} columns={protectedRows[0].Length} median_ms={(times[4]+times[5])/2:F1} max_ms={times[^1]:F1}");
+    return;
+}
 var account = new UserAccount(1, "合成甲");
 Check(db.SeedInitialData(account) && other.SeedInitialData(account), "双服种档");
 var original = Row(first, 1);

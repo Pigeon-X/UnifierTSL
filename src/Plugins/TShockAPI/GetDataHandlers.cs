@@ -1692,7 +1692,12 @@ namespace TShockAPI
                 (uint)player.selectedItem >= (uint)player.inventory.Length ||
                 player.inventory[player.selectedItem] is not {
                     stack: > 0, type: ItemID.BugNet or ItemID.GoldenBugNet or ItemID.FireproofBugNet
-                })
+                } net)
+                return false;
+
+            // Mirror Player.ItemCheck_CatchCritters before OTAPI awards the item.
+            var lavaBait = ItemID.Sets.IsLavaBait;
+            if (npc.catchItem >= lavaBait.Length || net.type == ItemID.BugNet && lavaBait[npc.catchItem])
                 return false;
 
             // The client tests the swing hitbox. Allow for motion between control and catch

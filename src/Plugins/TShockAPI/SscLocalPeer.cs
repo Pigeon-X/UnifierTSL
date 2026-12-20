@@ -20,17 +20,36 @@ internal static class SscLocalPeer
     internal static uint Server(NamedPipeClientStream pipe) =>
         GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint id) ? id : 0;
 
+    internal delegate uint ReadTable(byte[]? table, ref int size, int family);
+
+    private static uint ReadOwnerTable(byte[]? table, ref int size, int family) =>
+        GetExtendedTcpTable(table, ref size, false, family, 5, 0);
+
+    // 两次系统调用之间连接数可能增长。仅在系统明确要求更大缓冲区时重读，
+    // 任何错误、长度异常或持续增长均拒绝交接，不使用上一次的连接表。
+    internal static byte[]? ReadSnapshot(int family, ReadTable read, out int size)
+    {
+        const uint InsufficientBuffer = 122;
+        const int MaxBytes = 16 * 1024 * 1024;
+        size = 0;
+        if (read(null, ref size, family) != InsufficientBuffer) return null;
+        for (int attempt = 0; attempt < 3 && size is >= 4 and <= MaxBytes; attempt++) {
+            var table = new byte[size];
+            uint result = read(table, ref size, family);
+            if (result == 0) return size >= 4 && size <= table.Length ? table : null;
+            if (result != InsufficientBuffer || size <= table.Length) return null;
+        }
+        return null;
+    }
+
     // 同一用户仍可能运行多个进程。核对对端管道 PID 确实持有这条 ESTABLISHED 回环连接。
     internal static bool Owns(uint pid, int local, int remote)
     {
         if (pid == 0 || local is < 1 or > 65535 || remote is < 1 or > 65535 || local == remote) return false;
         int count = 0;
         foreach (int family in new[] { 2, 23 }) {
-            int size = 0;
-            if (GetExtendedTcpTable(null, ref size, false, family, 5, 0) != 122 ||
-                size is < 4 or > 16777216) return false;
-            var table = new byte[size];
-            if (GetExtendedTcpTable(table, ref size, false, family, 5, 0) != 0) return false;
+            byte[]? table = ReadSnapshot(family, ReadOwnerTable, out int size);
+            if (table == null) return false;
             bool v6 = family == 23;
             int stride = v6 ? 56 : 24;
             int rows = BitConverter.ToInt32(table);
