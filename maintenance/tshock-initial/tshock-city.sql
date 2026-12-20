@@ -1,4 +1,4 @@
--- UTSL 1.4.6.2 / TShockAPI, empty database only.
+-- UTSL 1.4.6.2 / TShockAPI 6.2.1. 主城，含本期流光城区公开传送点。 仅在空库执行。
 BEGIN IMMEDIATE;
 CREATE TABLE [GroupList]
 (
@@ -130,12 +130,22 @@ CREATE TABLE [tsCharacter]
 
 	CONSTRAINT [PK_tsCharacter] PRIMARY KEY ([Account])
 );
+CREATE TABLE [VerifiedLoginDevices]
+(
+	[AccountId] INTEGER     NOT NULL,
+	[Stamp]     VarChar(64)     NULL,
+
+	CONSTRAINT [PK_VerifiedLoginDevices] PRIMARY KEY ([AccountId])
+);
+CREATE TABLE pigeon_city_account_epoch (slot INTEGER PRIMARY KEY CHECK(slot = 1), epoch TEXT NOT NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('admin','newadmin','tshock.admin.ban,tshock.cfg.whitelist,tshock.npc.spawnboss,tshock.npc.spawnmob,tshock.admin.warp,tshock.world.time.set,tshock.tp.self,tshock.slap,tshock.kill,tshock.admin.viewlogs,tshock.admin.nokick,tshock.tp.others,tshock.accountinfo.details,tshock.admin.broadcast,tshock.tp.home,tshock.tp.allothers,tshock.tp.block,tshock.tp.npc,tshock.tp.pos,tshock.tp.silent,tshock.admin.userinfo,tshock.tp.spawn','255,255,255',NULL,NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('default','guest','tshock.warp,tshock.whisper,tshock.tp.home,tshock.tp.spawn,tprequest.gettpr,tprequest.tpat,custom.use','255,255,255',NULL,NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('guest','','tshock.partychat,tshock.thirdperson,tshock.canchat,tshock.synclocalarea,tshock.sendemoji','255,255,255',NULL,NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('insecure-guest','','tshock.world.modify,tshock.account.register,tshock.account.login,tshock.partychat,tshock.thirdperson,tshock.canchat,tshock.synclocalarea,tshock.sendemoji,tshock.warp,tshock.npc.summonboss,tshock.npc.spawnpets,tshock.world.worldupgrades,tshock.npc.startinvasion,tshock.whisper,tshock.tp.wormhole,tshock.world.paint,tshock.tp.pylon,tshock.whisper,tshock.tp.wormhole,tshock.tp.tppotion,tshock.tp.magicconch,tshock.tp.demonconch,tshock.world.movenpc,tshock.world.worldupgrades,tshock.tp.rod,tshock.npc.hurttown,tshock.npc.startdd2,tshock.npc.spawnpets','255,255,255',NULL,NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('newadmin','vip','tshock.admin.kick,tshock.world.editspawn,tshock.reservedslot,tshock.annoy,tshock.accountinfo.check,tshock.tp.getpos,tshock.admin.mute,tshock.tp.rod,tshock.admin.savessi,tshock.admin.seeplayerids,tshock.world.time.*','255,255,255',NULL,NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('owner','trustedadmin','tshock.su,tshock.ignore.dropbanneditem,tshock.admin.antibuild,tshock.projectiles.usebanned,tshock.tiles.usebanned,tshock.admin.group,tshock.admin.itemban,tshock.admin.projectileban,tshock.admin.region,tshock.admin.tileban,tshock.npc.maxspawns,tshock.info,tshock.admin.tempgroup,tshock.npc.spawnrate,tshock.tp.override,tshock.cfg.createdumps','255,255,255',NULL,NULL);
+INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('pigeon-bot-rest','','data.rest.qq.findaccount,data.rest.qq.verifybind,data.rest.qq.changepassword,pgameapi.query,custom.rest.staff,pgameapi.moderate','255,255,255',NULL,NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('trustedadmin','admin','tshock.cfg.maintenance,tshock.cfg.*,tshock.world.*,tshock.npc.butcher,tshock.item.spawn,tshock.item.give,tshock.heal,tshock.admin.noban,tshock.item.usebanned,tshock.ignore.sendtilesquare,tshock.buff.self,tshock.buff.others,tshock.clear,tshock.npc.clearanglerquests,tshock.godmode,tshock.godmode.other,tshock.ignore.damage,tshock.ignore.hp,tshock.ignore.removetile,tshock.ignore.liquid,tshock.ignore.mp,tshock.ignore.paint,tshock.ignore.placetile,tshock.ignore.projectile,tshock.ignore.itemstack,tshock.npc.invade,tshock.npc.startdd2,tshock.ssc.upload,tshock.ssc.upload.others,tshock.npc.spawnpets,tshock.journey.time.freeze,tshock.journey.time.set,tshock.journey.time.setspeed,tshock.journey.godmode,tshock.journey.wind.strength,tshock.journey.wind.freeze,tshock.journey.rain.strength,tshock.journey.rain.freeze,tshock.journey.placementrange,tshock.journey.setdifficulty,tshock.journey.biomespreadfreeze,tshock.journey.setspawnrate,tshock.journey.research','255,255,255',NULL,NULL);
 INSERT INTO GroupList(GroupName,Parent,Commands,ChatColor,Prefix,Suffix) VALUES ('vip','default','tshock.reservedslot,tshock.npc.rename,tshock.npc.startinvasion,tshock.npc.summonboss,tshock.whisper,tshock.tp.wormhole','255,255,255',NULL,NULL);
+INSERT INTO Warps(Id,WarpName,X,Y,WorldID,Private) VALUES (1,'流光城区',4308,485,'1444941776','0');
 COMMIT;
