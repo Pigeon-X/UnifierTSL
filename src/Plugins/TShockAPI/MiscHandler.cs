@@ -69,6 +69,7 @@ namespace TShockAPI
             UnifierApi.EventHub.Netplay.ReceiveFullClientInfoEvent.Register(OnJoin, HandlerPriority.Higher + 1);
             UnifierApi.EventHub.Netplay.ConnectEvent.Register(OnConnect, HandlerPriority.Higher + 1);
             UnifierApi.EventHub.Netplay.LeaveEvent.Register(OnLeave, HandlerPriority.Normal + 1);
+            UnifierApi.EventHub.Netplay.SocketResetEvent.Register(OnSocketReset, HandlerPriority.Normal + 1);
             UnifierApi.EventHub.Chat.MessageEvent.Register(OnMessage, HandlerPriority.Higher + 1);
             NetPacketHandler.ProcessPacketEvent.Register(OnGetData, HandlerPriority.Higher + 1);
             On.Terraria.NetMessageSystemContext.greetPlayer += OnGreetPlayer;
@@ -245,7 +246,8 @@ namespace TShockAPI
         }
 
         internal static bool OwnsActivePlayer(ServerContext server, TSPlayer player) =>
-            player.GetCurrentServer() == server && player.Active;
+            (uint)player.Index < (uint)Players.Length && ReferenceEquals(Players[player.Index], player)
+            && player.GetCurrentServer() == server && player.Active;
 
         /// <summary>OnUpdate - Called when ever the server ticks.</summary>
         /// <param name="args">args - EventArgs args</param>
@@ -423,7 +425,9 @@ namespace TShockAPI
                             player.IsDisabledForStackDetection = player.HasHackedItemStacks(shouldWarnPlayer: true);
                         }
 
-                        if (player.IsBeingDisabled()) {
+                        // The inventory pass can outlive a disconnect or world switch.
+                        // Use this world's settings, then recheck the slot before applying effects.
+                        if (player.IsBeingDisabled(setting.RequireLogin) && OwnsActivePlayer(server, player)) {
                             player.Disable(flags: flags);
                         }
                     }
@@ -568,8 +572,23 @@ namespace TShockAPI
         }
 
 
-        private static void OnLeave(ref ReadonlyNoCancelEventArgs<LeaveEvent> args) {
-            var who = args.Content.Who;
+        // The engine may clear IsActive before Reset. Its LeaveEvent then does not fire.
+        // SocketResetEvent still runs synchronously, before the slot and world are released.
+        internal static bool OwnsTerminatedSocket(ServerContext server, int who, RemoteClient socket) =>
+            server != null && (uint)who < (uint)UnifiedServerCoordinator.globalClients.Length
+            && (uint)who < (uint)Players.Length && Players[who] is { } player && player.Index == who
+            && socket.Status == RemoteClient.ConnStatus.Terminated && socket.Id == who
+            && ReferenceEquals(player.Client, socket) && ReferenceEquals(player.GetCurrentServer(), server);
+
+        private static void OnSocketReset(ref ReadonlyNoCancelEventArgs<SocketResetEvent> args) {
+            ref readonly var reset = ref args.Content;
+            if (OwnsTerminatedSocket(reset.Server, reset.Who, reset.Socket))
+                LeavePlayer(reset.Who);
+        }
+
+        private static void OnLeave(ref ReadonlyNoCancelEventArgs<LeaveEvent> args) => LeavePlayer(args.Content.Who);
+
+        private static void LeavePlayer(int who) {
             if (who >= Players.Length || who < 0) {
                 //Something not right has happened
                 return;

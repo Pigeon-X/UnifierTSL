@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApiDir Condition="'$(ApiDir)' == ''">$(TSHOCK_BUILD_DIR)</ApiDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Use a local build output with its UTSL dependencies. No game sockets or databases. -->
+    <Reference Include="$(ApiDir)/*.dll" />
+  </ItemGroup>
+</Project>
