@@ -129,7 +129,7 @@ namespace TShockAPI
         public Terraria.Item ItemInHand = new();
         public Action? Post;
         public int Index, State = 10, Restores, Disconnects, Logouts, Warnings;
-        public bool IsDisabledPendingTrashRemoval, IsDisabledForSSC, IsLoggedIn, FailRestore;
+        public bool IsDisabledPendingTrashRemoval, IsDisabledForSSC, IsLoggedIn, FailRestore, FinishedHandshake;
         public bool? PermissionOverride;
         public bool ConnectionAlive = true, RealPlayer = true, LocalCity;
         public string Name = "合成甲";

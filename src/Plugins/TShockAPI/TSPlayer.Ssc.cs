@@ -46,9 +46,16 @@ public partial class TSPlayer
     internal bool OwnsSscSession => CurrentSlot && Account != null && Ssc.Owns(Account.ID, Name);
 
     /// <summary>调用方在扣料前检查。true 只表示有保存资格，仍须检查实际写入结果。</summary>
-    public bool CanSaveServerCharacter => Ssc.Source == SscSource.Server && IsLoggedIn &&
-        OwnsSscSession && !IsDisabledPendingTrashRemoval && State >= (int)ConnectionState.Complete &&
+    public bool CanSaveServerCharacter => CanPersistSsc && State >= (int)ConnectionState.Complete;
+
+    private bool CanPersistSsc => Ssc.Source == SscSource.Server && IsLoggedIn &&
+        OwnsSscSession && !IsDisabledPendingTrashRemoval &&
         GetCurrentServer()?.Main.ServerSideCharacter == true;
+
+    // ApproveTermination clears State before Reset dispatches the final leave callback.
+    // Do not grant this exception to commands, trading, uploads or periodic saves.
+    internal bool CanSaveOnLeave => CanPersistSsc && (State >= (int)ConnectionState.Complete ||
+        (State == 0 && FinishedHandshake));
 
     internal bool CanRestoreSsc => OwnsSscSession && GetCurrentServer()?.Main.ServerSideCharacter == true &&
         (Ssc.Source == SscSource.Restoring || Ssc.Source == SscSource.Server && IsLoggedIn);
@@ -202,12 +209,15 @@ public partial class TSPlayer
     }
 
     /// <summary>仅在本次使用目标服 SSC 且确实写入时返回 true。</summary>
-    public bool SaveServerCharacter()
+    public bool SaveServerCharacter() => SaveCharacter(false);
+    internal bool SaveServerCharacterOnLeave() => SaveCharacter(true);
+
+    private bool SaveCharacter(bool leaving)
     {
-        if (!CanSaveServerCharacter) return false;
+        if (!(leaving ? CanSaveOnLeave : CanSaveServerCharacter)) return false;
         try {
             PlayerData.CopyCharacter(this);
-            return TShock.CharacterDB.InsertPlayerData(this);
+            return leaving ? TShock.CharacterDB.InsertOnLeave(this) : TShock.CharacterDB.InsertPlayerData(this);
         }
         catch (Exception ex) {
             TShock.Log.Error(ex.Message);

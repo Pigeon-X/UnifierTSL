@@ -113,6 +113,14 @@ normal.TPlayer.Items[0] = new(88);
 normal.PermissionOverride = true;
 Check(TSPlayer.SaveCharacters(normal.World) == (1, 1, 0), "提权不换档与混合批量保存");
 Check(db.GetPlayerData(normal, 2).inventory[0].NetId == 88, "普通档实际写入");
+normal.State = personal.State = 0;
+normal.TPlayer.Items[0] = new(89);
+Check(!normal.SaveServerCharacterOnLeave(), "未完成握手不得在退出时保存");
+normal.FinishedHandshake = personal.FinishedHandshake = true;
+Check(!personal.SaveServerCharacterOnLeave() && original.SequenceEqual(Row(first, 1)), "个人档离线不写原档");
+Check(!normal.CanSaveServerCharacter && !normal.SaveServerCharacter(), "终止时插件仍不能交易或保存");
+Check(normal.SaveServerCharacterOnLeave() && db.GetPlayerData(normal, 2).inventory[0].NetId == 89, "终止时保存已核验的普通档");
+normal.State = personal.State = 10;
 normal.DataWhenJoined.inventory[0] = new(999);
 Check(normal.TryUploadJoin(out _) && db.GetPlayerData(normal, 2).inventory[^1].NetId == NetItem.MaxInventory &&
     normal.PlayerData.inventory[0].NetId == 1, "显式上传与恢复同步");

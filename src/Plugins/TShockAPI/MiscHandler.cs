@@ -602,8 +602,8 @@ namespace TShockAPI
             tsplr.EndPersonalSession();
             var server = tsplr.GetCurrentServer();
             // 保存时仍须拥有本槽位；摘除后旧 TSPlayer 无权再向此账号写入。
-            if (server != null && tsplr.ReceivedInfo && tsplr.CanSaveServerCharacter &&
-                (!tsplr.Dead || tsplr.TPlayer.difficulty != 2) && !tsplr.SaveServerCharacter())
+            if (server != null && tsplr.ReceivedInfo && tsplr.CanSaveOnLeave &&
+                (!tsplr.Dead || tsplr.TPlayer.difficulty != 2) && !tsplr.SaveServerCharacterOnLeave())
                 server.Log.Error("[SSC] 离线角色保存失败。");
             Players[who] = null;
             tsplr.CancelTimedCommands();

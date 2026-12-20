@@ -302,7 +302,11 @@ namespace TShockAPI.DB
         }
         public bool InsertPlayerData(TSPlayer player, bool fromCommand = false) {
             // 保留旧插件的二进制签名。命令不能越过角色来源与归属检查。
-            if (!player.CanSaveServerCharacter) return false;
+            return InsertCurrentCharacter(player, false);
+        }
+        internal bool InsertOnLeave(TSPlayer player) => InsertCurrentCharacter(player, true);
+        private bool InsertCurrentCharacter(TSPlayer player, bool leaving) {
+            if (!(leaving ? player.CanSaveOnLeave : player.CanSaveServerCharacter)) return false;
             var playerData = player.PlayerData;
             var character = new Character {
                 AccountId = player.Account.ID,
