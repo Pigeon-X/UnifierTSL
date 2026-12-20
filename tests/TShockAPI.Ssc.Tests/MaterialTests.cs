@@ -29,11 +29,6 @@ internal static class MaterialTests
         check(p.RestrictPersonalMaterials && !p.CanUsePaidBlueprint, "换图仍按个人档");
         var original = p.TPlayer.Items.ToArray();
         int warnings = p.Warnings;
-        p.NotifyMaterialPolicy(new());
-        check(p.Warnings == warnings, "旧图不得提示");
-        p.NotifyMaterialPolicy(p.World);
-        p.NotifyMaterialPolicy(p.World);
-        check(p.Warnings == warnings + 1, "单人档丢弃风险只提示一次");
         foreach (byte id in new byte[] { 21, 90, 145, 148 }) {
             var packet = Item(400, 1, 7);
             packet[0] = id;
@@ -86,6 +81,7 @@ internal static class MaterialTests
         TShock.Players[p.Index] = new TSPlayer();
         check(Denied(stack) && p.Replies.Count == 0, "换人后绝不发给新连接");
         TShock.Players[p.Index] = p;
+        check(p.Warnings == warnings, "个人档物资保护静默执行");
         check(p.TPlayer.Items.SequenceEqual(original), "个人物品不改写");
     }
 
@@ -97,7 +93,6 @@ internal static class MaterialTests
         p.FinishedHandshake = false;
         check(!p.CanUsePaidBlueprint, "未收到出生确认不结算");
         p.FinishedHandshake = true;
-        p.NotifyMaterialPolicy(p.World);
         check(p.Warnings == 0, "普通角色不提示");
         p.World.IsRunning = false;
         check(!p.CanUsePaidBlueprint, "世界停机");

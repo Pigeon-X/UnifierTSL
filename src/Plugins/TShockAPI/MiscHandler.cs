@@ -310,7 +310,6 @@ namespace TShockAPI
             foreach (TSPlayer player in Players) {
                 if (player != null && OwnsActivePlayer(server, player)) {
                     if (!player.CheckPersonalCharacter(recheckAccount: true)) continue;
-                    player.NotifyMaterialPolicy(server);
                     Bouncer.PruneProjectiles(player);
                     if (player.TilesDestroyed != null) {
                         if (player.TileKillThreshold >= setting.TileKillThreshold) {

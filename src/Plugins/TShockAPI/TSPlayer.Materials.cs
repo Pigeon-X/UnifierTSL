@@ -10,7 +10,6 @@ public partial class TSPlayer
     private UserAccount? materialAccount;
     // 主城首连撤权或 /logout 会清除导出许可，但仍携带原物品。只随这条连接释放。
     private bool cityPersonalInventory;
-    private bool materialNoticeSent;
 
     internal bool RestrictPersonalMaterials => cityPersonalInventory || UsesPersonalCharacter ||
         AwaitingPersonal || Ssc.Source == SscSource.Rejected ||
@@ -29,14 +28,6 @@ public partial class TSPlayer
     public bool CanUsePaidBlueprint => !RestrictPersonalMaterials && CurrentMaterialSession &&
         CanSaveServerCharacter && !IsBeingDisabled() && !Dead && !TPlayer.dead && !TPlayer.ghost &&
         TPlayer.statLife > 0;
-
-    internal void NotifyMaterialPolicy(ServerContext server)
-    {
-        if (materialNoticeSent || !(UsesPersonalCharacter || cityPersonalInventory) ||
-            !CurrentMaterialSession || GetCurrentServer() != server) return;
-        materialNoticeSent = true;
-        SendWarningMessage("单人角色请勿丢物，客户端可能扣除物品。公共箱存取和收费蓝图施工暂停，个人仓库及原建造权限保留。");
-    }
 
     // BeforeAllLogic 的首字节是消息号。先于解析、权限豁免、开箱状态修改及原生写入。
     internal bool BlockMaterialPacket(ServerContext server, ReadOnlySpan<byte> packet)
