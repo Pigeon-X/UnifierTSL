@@ -44,10 +44,11 @@ public static class AccountService
     }
 }
 internal sealed record TransferIdentity(int CityId, Guid Realm, Guid Generation, Guid Session);
-internal sealed record Admission(string Name, Socket Socket, int Port, TransferIdentity Identity, long Start);
+internal sealed record Admission(string Name, Socket Socket, int Port, TransferIdentity Identity, long Start,
+    SscVisit? Visit = null);
 
-internal sealed class DimensionPipe(TransferConfig config, Func<string, int, TransferIdentity?> lookup,
-    Func<int, Socket?> findSocket, TimeProvider? clock = null) : IDisposable
+internal sealed partial class DimensionPipe(TransferConfig config, Func<string, int, TransferIdentity?> lookup,
+    Func<int, Socket?> findSocket, TimeProvider? clock = null, bool personalCandidate = false) : IDisposable
 {
     private const PipeOptions Options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
     private readonly CancellationTokenSource stop = new();
@@ -55,6 +56,26 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
     private readonly Dictionary<int, Admission> pending = new();
     private readonly Dictionary<Guid, long> used = new();
     private readonly SemaphoreSlim capacity = new(16);
+    internal readonly SscTransit? Transit = personalCandidate ? new() : null;
+    private readonly SscAdmission? admissions = personalCandidate && config.Live ? new(config) : null;
+    private long nextExpiry;
+    internal void UpdateTransit(UnifierTSL.Servers.ServerContext world) {
+        if (Transit == null) return;
+        Transit.Update(world);
+        long now = Environment.TickCount64;
+        if (now < Volatile.Read(ref nextExpiry) || !Monitor.TryEnter(pending)) return;
+        try {
+            Volatile.Write(ref nextExpiry, now + 250);
+            foreach (var entry in pending)
+                if (Expired(entry.Value.Start) || entry.Value.Visit?.Current == false)
+                    pending.Remove(entry.Key);
+            foreach (var entry in used)
+                if (Expired(entry.Value)) used.Remove(entry.Key);
+        }
+        finally { Monitor.Exit(pending); }
+    }
+
+    internal void CheckAdmissionOnWorld() => admissions?.CheckOne();
 
     internal static JsonElement Parse(byte[] data, params string[] keys) {
         if (data.Length > 4096) throw new InvalidDataException();
@@ -95,7 +116,7 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
 
     private bool Expired(long start) => time.GetElapsedTime(start) >= TimeSpan.FromSeconds(10);
     internal bool Valid(Admission grant, string name, Socket? socket) =>
-        grant.Name == name && ReferenceEquals(grant.Socket, socket) && !Expired(grant.Start)
+        !stop.IsCancellationRequested && grant.Visit?.Current != false && grant.Name == name && ReferenceEquals(grant.Socket, socket) && !Expired(grant.Start)
         && Matches(socket, config.Port, grant.Port);
 
     internal bool Take(Socket? socket, string name, out Admission? grant) {
@@ -119,15 +140,140 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
         return Parse(await Read(peer, ct).ConfigureAwait(false), "Ok").GetProperty("Ok").GetBoolean();
     }
 
-    private async Task<object> Process(byte[] data, CancellationToken ct) {
+    private async Task<object> Process(byte[] data, CancellationToken ct, NamedPipeServerStream client) {
         var request = Parse(data);
+        var action = request.GetProperty("Action").GetString();
+        if (action == "ssc-origin" && Transit != null && !config.Live) {
+            Parse(data, "Action", "ClientPort");
+            int origin = request.GetProperty("ClientPort").GetInt32();
+            uint proxy = SscLocalPeer.Client(client);
+            return new { Ok = SscLocalPeer.Owns(proxy, origin, config.Port) &&
+                AcceptedSocket(origin, ct) is { } fresh && DimensionTransfer.LocalPlayer(fresh) == null &&
+                Transit.Origin(fresh, proxy) };
+        }
         var name = request.GetProperty("Name").GetString();
         int port = request.GetProperty("ClientPort").GetInt32();
         int peerPort = request.GetProperty("PeerPort").GetInt32();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 32 || name.Any(char.IsControl) ||
             port is < 1 or > 65535 || !config.PeerPorts.Contains(peerPort))
             return new { Ok = false };
-        switch (request.GetProperty("Action").GetString()) {
+        if (Transit != null && action is "handoff-ssc" or "ssc-ready" or "ssc-commit" or "ssc-abort") {
+            Parse(data, "Action", "Name", "ClientPort", "PeerPort", "TargetPort", "Attempt");
+            var attempt = request.GetProperty("Attempt").GetGuid();
+            int next = request.GetProperty("TargetPort").GetInt32();
+            uint proxy = SscLocalPeer.Client(client);
+            if (attempt == Guid.Empty || !SscLocalPeer.Owns(proxy, port, config.Port) ||
+                findSocket(port) is not { } outgoing)
+                return Reply("Denied");
+            var visit = Transit.Find(attempt, proxy);
+            if (action == "handoff-ssc") {
+                if (visit != null || !SscLocalPeer.Owns(proxy, next, peerPort) || lookup(name, port) is not { } session) return Reply("Denied");
+                long deadline = Environment.TickCount64 + 10000;
+                var generation = await config.Verify(name, session.CityId, ct).ConfigureAwait(false);
+                if (generation == null || config.Live && generation != session.Generation ||
+                    lookup(name, port) != session || session.Realm != config.Realm) return Reply("Denied");
+                var route = new SscRoute(attempt, name, config.Port, port, peerPort, next,
+                    session with { Generation = generation.Value }, deadline);
+                visit = new(route, outgoing, proxy);
+                if (!visit.Enter() || !Transit.Add(visit)) return Reply("Denied");
+            }
+            if (visit == null || !ReferenceEquals(visit.Socket, outgoing) || visit.Route.Name != name ||
+                visit.Route.Target != peerPort || visit.Route.Next != next || visit.Route.Client != port ||
+                visit.Route.Source != config.Port || action != "handoff-ssc" && !visit.Enter()) return Reply("Denied");
+            var key = visit.Route;
+            bool keep = false;
+            try {
+                if (!visit.Current || visit.Relinquished) return Reply("Denied");
+                if (action != "handoff-ssc" && !SscLocalPeer.Owns(proxy, next, peerPort))
+                    return Reply(action == "ssc-commit" && !visit.Relinquished ? "Stay" : "Denied");
+                if (action == "handoff-ssc" && !SelectSource(visit, ct)) return Reply("Denied");
+                if (action == "ssc-commit" && (!visit.Move(SscPhase.Ready, SscPhase.Sending) ||
+                    await config.Verify(name, key.Identity.CityId, ct).ConfigureAwait(false) != key.Identity.Generation))
+                    return Reply("Stay");
+                using var peer = new NamedPipeClientStream(".", $"PigeonUTSL-Transfer-v1-{peerPort}",
+                    PipeDirection.InOut, Options, TokenImpersonationLevel.Identification);
+                await peer.ConnectAsync(650, ct).ConfigureAwait(false);
+                uint pid = SscLocalPeer.Server(peer);
+                if (!SscLocalPeer.Owns(pid, peerPort, next) || visit.Peer != 0 && visit.Peer != pid)
+                    return Reply(action == "ssc-commit" ? "Stay" : "Denied");
+                visit.Peer = pid;
+                await Write(peer, Header(action, key, proxy, visit.Personal), ct).ConfigureAwait(false);
+                string? mode = Mode(await Read(peer, ct).ConfigureAwait(false));
+                if (action == "handoff-ssc") {
+                    if (lookup(name, port)?.Session != key.Identity.Session) return Reply("Denied");
+                    if (mode == "Server" && !visit.Personal) return Reply("Server");
+                    if (!visit.Personal || mode != "Personal" || !CheckSource(visit, false, null, ct)) return Reply("Denied");
+                    keep = true;
+                    return Reply("Personal");
+                }
+                if (action == "ssc-ready" && mode is "Waiting" or "Ready") {
+                    if (mode == "Ready" && !CheckSource(visit, false, null, ct)) return Reply("Denied");
+                    if (mode == "Ready" && visit.Phase != SscPhase.Ready &&
+                        !visit.Move(SscPhase.Preparing, SscPhase.Ready)) return Reply("Denied");
+                    keep = true;
+                    return Reply(mode);
+                }
+                if (action == "ssc-abort" && mode == "Aborted") return Reply("Aborted");
+                if (action != "ssc-commit" || mode != "Pull") return Reply(action == "ssc-commit" ? "Stay" : "Denied");
+                byte[] image = new byte[SscImage.Size];
+                try {
+                    if (!visit.Current || !SscLocalPeer.Owns(proxy, next, peerPort) ||
+                        !SscLocalPeer.Owns(pid, peerPort, next) || !CheckSource(visit, true, image, ct))
+                        return Reply(visit.Relinquished ? "Denied" : "Stay");
+                    await peer.WriteAsync(image.AsMemory(), ct).ConfigureAwait(false);
+                    Array.Clear(image);
+                    return Reply(Mode(await Read(peer, ct).ConfigureAwait(false)) == "Applied" &&
+                        !ct.IsCancellationRequested ? "Applied" : "Denied");
+                }
+                finally { Array.Clear(image); }
+            }
+            catch (Exception) when (action == "ssc-commit" && !visit.Relinquished && !ct.IsCancellationRequested) {
+                return Reply("Stay");
+            }
+            finally {
+                if (!keep) Transit.Remove(visit);
+                visit.Exit();
+            }
+        }
+        if (Transit != null && action == "ssc-peer") {
+            var route = DecodeHeader(data, request, name, port, peerPort, out string command, out uint proxy);
+            uint pid = SscLocalPeer.Client(client);
+            if (!route.Current || route.Target != config.Port || route.Identity.Realm != config.Realm ||
+                !SscLocalPeer.Owns(pid, peerPort, route.Client) || !SscLocalPeer.Owns(proxy, route.Client, peerPort) ||
+                !SscLocalPeer.Owns(proxy, port, config.Port) || AcceptedSocket(port, ct) is not { } incoming)
+                return Reply("Denied");
+            if (command == "handoff-ssc") {
+                if (await config.Verify(name, route.Identity.CityId, ct).ConfigureAwait(false) != route.Identity.Generation)
+                    return Reply("Denied");
+                return Reply(PrepareTarget(route, incoming, pid, proxy, request.GetProperty("Personal").GetBoolean(), ct));
+            }
+            var visit = Transit.Find(route.Attempt, pid);
+            if (visit == null || visit.Route != route || !visit.Personal || !request.GetProperty("Personal").GetBoolean() ||
+                visit.Peer != proxy || !ReferenceEquals(incoming, visit.Socket))
+                return Reply("Denied");
+            if (command == "ssc-ready")
+                return Reply(visit.Phase == SscPhase.Ready ? "Ready" :
+                    visit.Phase == SscPhase.Preparing ? "Waiting" : "Denied");
+            if (command == "ssc-abort" && (visit.Move(SscPhase.Preparing, SscPhase.Closed) ||
+                visit.Move(SscPhase.Ready, SscPhase.Closed))) {
+                Transit.Remove(visit);
+                return Reply("Aborted");
+            }
+            if (command != "ssc-commit" || !visit.Move(SscPhase.Ready, SscPhase.Sending)) return Reply("Denied");
+            byte[] image = new byte[SscImage.Size];
+            try {
+                if (await config.Verify(name, route.Identity.CityId, ct).ConfigureAwait(false) != route.Identity.Generation ||
+                    !CheckTarget(visit, null, ct)) return Reply("Denied");
+                await Write(client, Reply("Pull"), ct).ConfigureAwait(false);
+                await client.ReadExactlyAsync(image.AsMemory(), ct).ConfigureAwait(false);
+                return Reply(CheckTarget(visit, image, ct) ? "Applied" : "Denied");
+            }
+            finally {
+                Array.Clear(image);
+                Transit.Remove(visit);
+            }
+        }
+        switch (action) {
             case "handoff":
                 Parse(data, "Action", "Name", "ClientPort", "PeerPort", "TargetPort");
                 int target = request.GetProperty("TargetPort").GetInt32();
@@ -135,12 +281,18 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
                 var current = lookup(name, port);
                 var denied = new { Ok = false, Message = "请先登录当前角色，再切换服务器。" };
                 if (current == null || current.Realm != config.Realm) return denied;
+                if (Transit != null && (findSocket(port) is not { } connected ||
+                    DimensionTransfer.LocalPlayer(connected) is not { } owner ||
+                    !Transit.OnWorld(owner, () => owner.IsLoggedIn && owner.Account?.Group != "superadmin" &&
+                        !owner.UsesPersonalCharacter && !owner.HasCompleteCityUplink, ct))) return denied;
                 Guid? generation = config.Live ? current.Generation : await config.Verify(name, current.CityId, ct).ConfigureAwait(false);
                 if (generation == null)
                     return new { Ok = false, Message = "尚未加入白名单。请在白名单群发送 /绑定 玩家名。" };
                 if (lookup(name, port) != current) return denied;
                 bool ready = await PreparePeer(name, target, peerPort, current with { Generation = generation.Value }, ct)
                     .ConfigureAwait(false);
+                if (!ready && personalCandidate)
+                    return new { Ok = false, Message = "目标服未确认本次交接，已取消传送。请重新选角后进入。" };
                 return new { Ok = ready && lookup(name, port) == current };
             case "accept":
                 Parse(data, "Action", "Name", "ClientPort", "PeerPort", "CityId", "Realm", "Generation", "Session");
@@ -149,26 +301,45 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
                     Guid.Parse(request.GetProperty("Session").GetString()!));
                 if (identity.CityId <= 0 || identity.Realm != config.Realm || identity.Generation == Guid.Empty ||
                     identity.Session == Guid.Empty) return new { Ok = false };
-                // TCP connect can finish before the coordinator publishes the accepted socket.
+                // 复用原来的套接字就绪窗口，不另起轮询。窗口内始终绑定第一次匹配的连接。
                 Socket? socket = null;
-                for (int attempt = 0; attempt < 30 && (socket = findSocket(port)) == null; attempt++)
-                    await Task.Delay(10, ct).ConfigureAwait(false);
-                if (socket == null || !Matches(socket, config.Port, port)) return new { Ok = false };
-                if (config.Live && await config.Verify(name, identity.CityId, ct).ConfigureAwait(false) != identity.Generation)
-                    return new { Ok = false };
-                lock (pending) {
-                    ct.ThrowIfCancellationRequested();
-                    foreach (var key in pending.Where(x => Expired(x.Value.Start)).Select(x => x.Key).ToArray()) pending.Remove(key);
-                    foreach (var key in used.Where(x => Expired(x.Value)).Select(x => x.Key).ToArray()) used.Remove(key);
-                    if (used.Count >= 1024 || pending.ContainsKey(port) || used.ContainsKey(identity.Session)
-                        || !ReferenceEquals(socket, findSocket(port)) || !Matches(socket, config.Port, port))
-                        return new { Ok = false };
-                    var start = time.GetTimestamp();
-                    used.Add(identity.Session, start);
-                    pending.Add(port, new(name, socket, port, identity, start));
+                SscAdmission.Request? check = null;
+                try {
+                    for (int attempt = 0; ; attempt++) {
+                        if (socket == null && (socket = findSocket(port)) != null) {
+                            if (!Matches(socket, config.Port, port)) return new { Ok = false };
+                            if (config.Live && await config.Verify(name, identity.CityId, ct).ConfigureAwait(false) != identity.Generation)
+                                return new { Ok = false };
+                            check = admissions?.Submit(identity, name, ct);
+                        }
+                        if (socket != null && (check == null || check.State != SscAdmission.Result.Waiting))
+                            return new { Ok = TryIssue(name, socket, port, identity, check, ct) };
+                        if (attempt >= 30) return new { Ok = false };
+                        await Task.Delay(10, ct).ConfigureAwait(false);
+                    }
                 }
-                return new { Ok = true };
+                finally {
+                    if (check != null) admissions!.Cancel(check);
+                }
             default: return new { Ok = false };
+        }
+    }
+
+    // 最终签发前同时复核预检归属、取消状态和活连接。预检不能跳过原有的一次性 Session。
+    private bool TryIssue(string name, Socket socket, int port, TransferIdentity identity,
+        SscAdmission.Request? check, CancellationToken ct) {
+        lock (pending) {
+            if (ct.IsCancellationRequested || stop.IsCancellationRequested ||
+                admissions != null && !admissions.AllowsServer(check, identity, name)) return false;
+            foreach (var key in pending.Where(x => Expired(x.Value.Start)).Select(x => x.Key).ToArray()) pending.Remove(key);
+            foreach (var key in used.Where(x => Expired(x.Value)).Select(x => x.Key).ToArray()) used.Remove(key);
+            if (used.Count >= 1024 || pending.ContainsKey(port) || used.ContainsKey(identity.Session)
+                || !ReferenceEquals(socket, findSocket(port)) || !Matches(socket, config.Port, port))
+                return false;
+            var start = time.GetTimestamp();
+            used.Add(identity.Session, start);
+            pending.Add(port, new(name, socket, port, identity, start));
+            return true;
         }
     }
 
@@ -188,7 +359,7 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
                     Marshal.GetLastWin32Error() != 229) return;
                 var data = await Read(client, ct).ConfigureAwait(false);
                 object result;
-                try { result = await Process(data, ct).ConfigureAwait(false); }
+                try { result = await Process(data, ct, client).ConfigureAwait(false); }
                 catch { result = new { Ok = false }; }
                 await Write(client, result, ct).ConfigureAwait(false);
             }
@@ -215,5 +386,13 @@ internal sealed class DimensionPipe(TransferConfig config, Func<string, int, Tra
             catch { await Task.Delay(500, token).ConfigureAwait(false); }
         }
     }
-    public void Dispose() => stop.Cancel();
+    public void Dispose() {
+        stop.Cancel();
+        admissions?.Stop();
+        Transit?.Stop();
+        lock (pending) {
+            pending.Clear();
+            used.Clear();
+        }
+    }
 }

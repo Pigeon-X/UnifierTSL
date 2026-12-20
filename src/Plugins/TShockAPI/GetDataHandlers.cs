@@ -245,14 +245,21 @@ namespace TShockAPI
                 return;
             }
 
-            if (tsPlayer.IsLoggedIn) {
+            if (tsPlayer.CollectJoin(server) is { } evidence)
+                args.PacketProcessed += (in ReceivePacketEvent<SyncEquipment> e, PacketHandleMode mode) => {
+                    if (mode == PacketHandleMode.None && e.Packet.PlayerSlot == e.Who)
+                        evidence.Slot(NetworkSlotToInternalSlot(e.Packet.ItemSlot),
+                            new NetItem(e.Packet.ItemType, e.Packet.Stack, e.Packet.Prefix, e.Packet.Details.Favorited));
+                };
+
+            if (tsPlayer.IsLoggedIn && !tsPlayer.PrivateInventory) {
                 int internalSlot = NetworkSlotToInternalSlot(slot);
                 if (internalSlot >= 0) {
                     tsPlayer.PlayerData.StoreSlot(internalSlot, type, prefix, stack, favorited);
                 }
             }
             else if (server.Main.ServerSideCharacter && setting.DisableLoginBeforeJoin && !bypassTrashCanCheck &&
-                     tsPlayer.HasSentInventory && !tsPlayer.HasPermission(Permissions.bypassssc)) {
+                     tsPlayer.HasSentInventory && !tsPlayer.UsesPersonalCharacter) {
                 // The player might have moved an item to their trash can before they performed a single login attempt yet.
                 tsPlayer.IsDisabledPendingTrashRemoval = true;
             }
@@ -271,7 +278,7 @@ namespace TShockAPI
         // 1.4.5 expanded network bank slot ranges to include reserved entries.
         // Map network slot IDs (0..PlayerItemSlotID.Count-1) to PlayerData internal slots (0..NetItem.MaxInventory-1).
         // Return -1 for reserved network slots that have no PlayerData storage.
-        private static int NetworkSlotToInternalSlot(int networkSlot) {
+        internal static int NetworkSlotToInternalSlot(int networkSlot) {
             if (networkSlot < PlayerItemSlotID.Bank1_0) {
                 return networkSlot;
             }
@@ -349,7 +356,13 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
             var setting = TShock.Config.GetServerSettings(server.Name);
 
-            if (DimensionTransfer.Enabled && (tsPlayer.RequiresPassword || DimensionTransfer.IsWorldRefresh(tsPlayer))) {
+            if (tsPlayer.Ssc.Source == SscSource.Rejected) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
+            }
+            if (DimensionTransfer.Enabled && (tsPlayer.RequiresPassword || DimensionTransfer.IsWorldRefresh(tsPlayer)) ||
+                !DimensionTransfer.Enabled && tsPlayer.IsLoggedIn && tsPlayer.OwnsSscSession) {
                 args.HandleMode = PacketHandleMode.Cancel;
                 args.StopPropagation = true;
                 if (!tsPlayer.RequiresPassword)
@@ -366,10 +379,7 @@ namespace TShockAPI
             }
             bool transfer = account != null;
             account ??= TShock.UserAccounts.GetUserAccountByName(tsPlayer.Name);
-            tsPlayer.DataWhenJoined = new PlayerData(false);
-            tsPlayer.DataWhenJoined.CopyCharacter(tsPlayer);
-            tsPlayer.PlayerData = new PlayerData(false);
-            tsPlayer.PlayerData.CopyCharacter(tsPlayer);
+            tsPlayer.CaptureJoin(server, transfer);
 
             bool matchedDevice = !transfer && !DimensionTransfer.Live && account != null &&
                 MainlineRules.AllowUuid(account.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin) &&
@@ -377,8 +387,6 @@ namespace TShockAPI
             if ((transfer || matchedDevice) && account != null) {
                     if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
                         tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
-
-                    server.NetMessage.SendData((int)PacketTypes.WorldInfo, tsPlayer.Index);
 
                     var group = TShock.Groups.GetGroupByName(account.Group);
 
@@ -388,49 +396,19 @@ namespace TShockAPI
                         return;
                     }
 
-                    tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
-                    if (server.Main.ServerSideCharacter && TShock.CharacterDB.IsSeededAppearanceMissing(tsPlayer.PlayerData)) {
-                        TShock.CharacterDB.SyncSeededAppearance(account, tsPlayer);
-                        tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
-                    }
-
-                    if (transfer && server.Main.ServerSideCharacter && !tsPlayer.PlayerData.exists) {
+                    if (transfer && DimensionTransfer.Arrival(tsPlayer) is { Personal: true } visit) {
                         args.HandleMode = PacketHandleMode.Cancel;
                         args.StopPropagation = true;
-                        tsPlayer.Disconnect("SSC unavailable.");
+                        if (!tsPlayer.PreparePersonal(visit, account, group!))
+                            tsPlayer.RejectCharacterLogin("本次交接未确认单人角色，请重新选角后进入。");
                         return;
                     }
-                    var previousGroup = tsPlayer.Group;
-                    var previousAccount = tsPlayer.Account;
-                    tsPlayer.Group = group;
-                    tsPlayer.SetTemporaryGroup(null);
-                    tsPlayer.Account = account;
-                    tsPlayer.IsLoggedIn = !transfer;
-                    tsPlayer.IsDisabledForSSC = false;
-
-                    if (server.Main.ServerSideCharacter) {
-                        if (!DimensionTransfer.Live && tsPlayer.HasPermission(Permissions.bypassssc)) {
-                            if (tsPlayer.PlayerData.exists && TShock.ServerSideCharacterConfig.Settings.WarnPlayersAboutBypassPermission) {
-                                tsPlayer.SendWarningMessage(GetString("Bypass SSC is enabled for your account. SSC data will not be loaded or saved."));
-                                server.Log.Info(GetString($"{tsPlayer.Name} has SSC data in the database, but has the tshock.ignore.ssc permission. This means their SSC data is being ignored."));
-                                server.Log.Info(GetString("You may wish to consider removing the tshock.ignore.ssc permission or negating it for this player."));
-                            }
-                            tsPlayer.PlayerData.CopyCharacter(tsPlayer);
-                            TShock.CharacterDB.InsertPlayerData(tsPlayer);
-                        }
-                        if (transfer) {
-                            if (!tsPlayer.PlayerData.TryRestoreCharacter(tsPlayer, true)) {
-                                tsPlayer.Account = previousAccount;
-                                tsPlayer.Group = previousGroup;
-                                args.HandleMode = PacketHandleMode.Cancel;
-                                args.StopPropagation = true;
-                                tsPlayer.Disconnect("SSC restore failed.");
-                                return;
-                            }
-                        }
-                        else tsPlayer.PlayerData.RestoreCharacter(tsPlayer);
+                    if (!tsPlayer.BeginCharacterLogin(server, account, group!, transfer, true, out var failure)) {
+                        args.HandleMode = PacketHandleMode.Cancel;
+                        args.StopPropagation = true;
+                        tsPlayer.RejectCharacterLogin(failure);
+                        return;
                     }
-                    if (transfer) tsPlayer.IsLoggedIn = true;
                     tsPlayer.LoginFailsBySsi = false;
 
                     if (tsPlayer.HasPermission(Permissions.ignorestackhackdetection))
@@ -444,7 +422,8 @@ namespace TShockAPI
                         server.Log.Info(GetString($"{tsPlayer.Name} authenticated successfully as user {tsPlayer.Name}."));
                     }
                     Hooks.PlayerHooks.OnPlayerPostLogin(tsPlayer);
-                    if (transfer) DimensionTransfer.Complete(tsPlayer);
+                    if (tsPlayer.CheckPersonalCharacter() && transfer && tsPlayer.IsLoggedIn && tsPlayer.OwnsSscSession)
+                        DimensionTransfer.Complete(tsPlayer);
                     args.HandleMode = PacketHandleMode.Cancel;
                     args.StopPropagation = true;
                     return;
@@ -560,13 +539,13 @@ namespace TShockAPI
                 tsPlayer.TPlayer.team = team;
             }
 
-            if (!server.Main.ServerSideCharacter || context != PlayerSpawnContext.SpawningIntoWorld) {
+            if (!server.Main.ServerSideCharacter || tsPlayer.UsesPersonalCharacter || context != PlayerSpawnContext.SpawningIntoWorld) {
                 tsPlayer.Dead = respawnTimer > 0;
             }
 
             short syncedDeathsPVE = numberOfDeathsPVE;
             short syncedDeathsPVP = numberOfDeathsPVP;
-            if (server.Main.ServerSideCharacter && tsPlayer.IsLoggedIn && !tsPlayer.HasPermission(Permissions.bypassssc)) {
+            if (server.Main.ServerSideCharacter && tsPlayer.Ssc.Source == SscSource.Server) {
                 syncedDeathsPVE = (short)Math.Clamp(tsPlayer.sscDeathsPVE, short.MinValue, short.MaxValue);
                 syncedDeathsPVP = (short)Math.Clamp(tsPlayer.sscDeathsPVP, short.MinValue, short.MaxValue);
             }
@@ -574,7 +553,7 @@ namespace TShockAPI
             tsPlayer.TPlayer.numberOfDeathsPVE = syncedDeathsPVE;
             tsPlayer.TPlayer.numberOfDeathsPVP = syncedDeathsPVP;
 
-            if (server.Main.ServerSideCharacter) {
+            if (server.Main.ServerSideCharacter && !tsPlayer.UsesPersonalCharacter) {
                 // As long as the player has not changed his spawnpoint since initial connection,
                 // we should not use the client's spawnpoint value. This is because the spawnpoint 
                 // value is not saved on the client when SSC is enabled. Hence, we have to assert 
@@ -734,10 +713,16 @@ namespace TShockAPI
                 return;
             }
 
+            if (tsPlayer.CollectJoin(server) is { } evidence)
+                args.PacketProcessed += (in ReceivePacketEvent<PlayerHealth> e, PacketHandleMode mode) => {
+                    if (mode == PacketHandleMode.None && e.Packet.PlayerSlot == e.Who) {
+                        evidence.RecordHealth(e.Packet.StatLife, e.Packet.StatLifeMax);
+                    }
+                };
             if (tsPlayer.IsLoggedIn) {
                 tsPlayer.TPlayer.statLife = cur;
                 tsPlayer.TPlayer.statLifeMax = max;
-                tsPlayer.PlayerData.maxHealth = max;
+                if (!tsPlayer.UsesPersonalCharacter) tsPlayer.PlayerData.maxHealth = max;
             }
         }
 
@@ -1043,38 +1028,14 @@ namespace TShockAPI
                 if (!StillConnected()) return;
                 if (accepted) {
                     tsPlayer.RequiresPassword = false;
-                    tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
-                    if (server.Main.ServerSideCharacter && TShock.CharacterDB.IsSeededAppearanceMissing(tsPlayer.PlayerData)) {
-                        TShock.CharacterDB.SyncSeededAppearance(account, tsPlayer);
-                        tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
-                    }
-
                     if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
                         tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
 
-                    if (!StillConnected()) return;
-                    server.NetMessage.SendData((int)PacketTypes.WorldInfo, tsPlayer.Index);
-
                     var group = TShock.Groups.GetGroupByName(account.Group);
-
-                    if (!TShock.Groups.AssertGroupValid(tsPlayer, group, true)) { 
-                        args.HandleMode = PacketHandleMode.Cancel; 
-                        args.StopPropagation = true; 
+                    if (!TShock.Groups.AssertGroupValid(tsPlayer, group, true) || !StillConnected()) return;
+                    if (!tsPlayer.BeginCharacterLogin(server, account, group!, false, true, out var failure)) {
+                        tsPlayer.RejectCharacterLogin(failure);
                         return;
-                    }
-
-                    tsPlayer.Group = group;
-                    tsPlayer.SetTemporaryGroup(null);
-                    tsPlayer.Account = account;
-                    tsPlayer.IsLoggedIn = true;
-                    tsPlayer.IsDisabledForSSC = false;
-
-                    if (server.Main.ServerSideCharacter) {
-                        if (tsPlayer.HasPermission(Permissions.bypassssc)) {
-                            tsPlayer.PlayerData.CopyCharacter(tsPlayer);
-                            TShock.CharacterDB.InsertPlayerData(tsPlayer);
-                        }
-                        tsPlayer.PlayerData.RestoreCharacter(tsPlayer);
                     }
                     tsPlayer.LoginFailsBySsi = false;
 
@@ -1092,6 +1053,7 @@ namespace TShockAPI
                     else
                         TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
                     Hooks.PlayerHooks.OnPlayerPostLogin(tsPlayer);
+                    tsPlayer.CheckPersonalCharacter();
 
                     args.HandleMode = PacketHandleMode.Cancel;
                     args.StopPropagation = true;
@@ -1188,10 +1150,16 @@ namespace TShockAPI
                 { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
             }
 
+            if (tsPlayer.CollectJoin(server) is { } evidence)
+                args.PacketProcessed += (in ReceivePacketEvent<PlayerMana> e, PacketHandleMode mode) => {
+                    if (mode == PacketHandleMode.None && e.Packet.PlayerSlot == e.Who) {
+                        evidence.RecordMana(e.Packet.StatMana, e.Packet.StatManaMax);
+                    }
+                };
             if (tsPlayer.IsLoggedIn) {
                 tsPlayer.TPlayer.statMana = cur;
                 tsPlayer.TPlayer.statManaMax = max;
-                tsPlayer.PlayerData.maxMana = max;
+                if (!tsPlayer.UsesPersonalCharacter) tsPlayer.PlayerData.maxMana = max;
             }
         }
 
@@ -1978,7 +1946,7 @@ namespace TShockAPI
             tsPlayer.Dead = true;
             tsPlayer.RespawnTimer = setting.RespawnSeconds;
 
-            if (server.Main.ServerSideCharacter && !tsPlayer.HasPermission(Permissions.bypassssc)) {
+            if (server.Main.ServerSideCharacter && tsPlayer.Ssc.Source == SscSource.Server) {
                 if (pvp) {
                     tsPlayer.sscDeathsPVP++;
                 }
@@ -2014,7 +1982,7 @@ namespace TShockAPI
                 }
             }
 
-            if (tsPlayer.TPlayer.difficulty == 2 && server.Main.ServerSideCharacter && tsPlayer.IsLoggedIn) {
+            if (tsPlayer.TPlayer.difficulty == 2 && tsPlayer.CanSaveServerCharacter) {
                 if (TShock.CharacterDB.RemovePlayer(tsPlayer.Account.ID)) {
                     server.Log.Debug(GetString("GetDataHandlers / HandlePlayerKillMeV2 ssc delete {0} {1}", tsPlayer.Name, tsPlayer.TPlayer.difficulty));
                     tsPlayer.SendErrorMessage(GetString("You have fallen in hardcore mode, and your items have been lost forever."));
@@ -2044,6 +2012,11 @@ namespace TShockAPI
             var server = args.LocalReceiver.Server;
 
             var loadoutIndex = args.Packet.LoadOutSlot;
+            if (tsPlayer.CollectJoin(server) is { } evidence)
+                args.PacketProcessed += (in ReceivePacketEvent<SyncLoadout> e, PacketHandleMode mode) => {
+                    if (mode == PacketHandleMode.None && e.Packet.PlayerSlot == e.Who)
+                        evidence.RecordLoadout(e.Packet.LoadOutSlot);
+                };
 
             // When syncing a player's own loadout index, they then sync it back to us...
             // So let's only care if the index has actually changed, otherwise we might end up in a loop...
@@ -2067,7 +2040,7 @@ namespace TShockAPI
 
             // Don't modify the player data if it isn't there.
             // This is the case whilst the player is connecting, as we receive the SyncLoadout packet before the ContinueConnecting2 packet.
-            if (tsPlayer.PlayerData == null)
+            if (tsPlayer.PlayerData == null || tsPlayer.UsesPersonalCharacter)
                 return;
 
             // The client does not sync slot changes when changing loadouts, it only tells the server the loadout index changed,

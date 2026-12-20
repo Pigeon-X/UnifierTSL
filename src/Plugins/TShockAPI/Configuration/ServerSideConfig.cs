@@ -20,6 +20,9 @@ namespace TShockAPI.Configuration
         [Description("Enable server side characters, causing client data to be saved on the server instead of the client.")]
         public bool Enabled = false;
 
+        [Description("隔离实验。核验真实超级管理员的个人角色来源。各实例独立，重启生效，维度未证明来源时拒绝交接。")]
+        public bool EnablePersonalSscCandidate = false;
+
         /// <summary>
         /// How often SSC should save, in minutes.
         /// </summary>

@@ -133,7 +133,11 @@ namespace TShockAPI.DB
             return false;
         }
 
-        public PlayerData GetPlayerData(TSPlayer player, int acctid) {
+        public PlayerData GetPlayerData(TSPlayer player, int acctid) =>
+            ReadCharacter(acctid) ?? new PlayerData(false);
+
+        // 登录时要区分正常缺档（含初始物品）和读取失败，后者绝不能成为可保存的新人物。
+        internal PlayerData? ReadCharacter(int acctid) {
             var playerData = new PlayerData(true);
 
             try {
@@ -195,7 +199,7 @@ namespace TShockAPI.DB
             }
             catch (Exception ex) {
                 TShock.Log.Error(ex.ToString());
-                return new PlayerData(false);
+                return null;
             }
 
             return playerData;
@@ -232,9 +236,8 @@ namespace TShockAPI.DB
         /// <param name="player">The currently connected player whose appearance should seed the row.</param>
         /// <returns>true if an update was applied.</returns>
         public bool SyncSeededAppearance(UserAccount account, TSPlayer player) {
-            if (account == null || player == null) {
-                return false;
-            }
+            if (account == null || player == null || player.Ssc.Source != SscSource.Restoring ||
+                !player.OwnsSscSession || account.ID != player.Account.ID) return false;
 
             try {
                 using var db = _dbFactory();
@@ -298,15 +301,8 @@ namespace TShockAPI.DB
             });
         }
         public bool InsertPlayerData(TSPlayer player, bool fromCommand = false) {
-            if (!player.IsLoggedIn || player.State < (int)ConnectionState.Complete)
-                return false;
-
-            if (player.HasPermission(Permissions.bypassssc) && !fromCommand) {
-                TShock.Log.Info(GetParticularString("{0} is a player name",
-                    $"Skipping SSC save (due to tshock.ignore.ssc) for {player.Account.Name}"));
-                return false;
-            }
-
+            // 保留旧插件的二进制签名。命令不能越过角色来源与归属检查。
+            if (!player.CanSaveServerCharacter) return false;
             var playerData = player.PlayerData;
             var character = new Character {
                 AccountId = player.Account.ID,
@@ -377,14 +373,8 @@ namespace TShockAPI.DB
         }
 
         public bool InsertSpecificPlayerData(TSPlayer player, PlayerData data) {
-            if (!player.IsLoggedIn)
-                return false;
-
-            if (player.HasPermission(Permissions.bypassssc)) {
-                TShock.Log.Info(GetParticularString("{0} is a player name",
-                    $"Skipping SSC save (due to tshock.ignore.ssc) for {player.Account.Name}"));
-                return true;
-            }
+            if (!player.CanSaveServerCharacter || data == null ||
+                ReferenceEquals(data, player.DataWhenJoined) && !player.CanUploadJoin) return false;
 
             var character = new Character {
                 AccountId = player.Account.ID,

@@ -16,6 +16,7 @@ internal static class DimensionTransfer
     {
         internal readonly Socket Socket = socket;
         internal readonly Admission? Grant = grant;
+        internal uint Proxy;
         internal int Consumed;
         internal UserAccount? Authorized;
         internal UserAccount? LastAccount;
@@ -27,6 +28,7 @@ internal static class DimensionTransfer
     private static DimensionPipe? pipe;
     private static volatile bool invalid;
     private static bool required;
+    internal static bool PersonalCandidate { get; private set; }
     internal static bool Live => invalid || config?.Live == true;
     internal static bool Enabled => invalid || config != null;
     internal static TransferConfig? Active => invalid ? null : config;
@@ -35,6 +37,7 @@ internal static class DimensionTransfer
     internal static void Start(bool requiresProvider) {
         lock (Gate) {
             Stop();
+            PersonalCandidate = TShock.ServerSideCharacterConfig.Settings.EnablePersonalSscCandidate;
             required = requiresProvider;
             invalid = required;
         }
@@ -44,7 +47,7 @@ internal static class DimensionTransfer
         lock (Gate) {
             if (!required || config != null) throw new InvalidOperationException("账号服务未启用或重复注册");
             invalid = true;
-            var next = new DimensionPipe(policy, Lookup, FindSocket);
+            var next = new DimensionPipe(policy, Lookup, FindSocket, personalCandidate: PersonalCandidate);
             config = policy;
             pipe = next;
             next.Start();
@@ -89,10 +92,84 @@ internal static class DimensionTransfer
         try {
             var socket = SocketOf(player.Client.Socket);
             if (invalid || !pipe!.Take(socket, name, out var grant)) return false;
-            if (socket != null) Connections.Add(player, new(socket, grant));
+            if (socket != null) {
+                uint origin = pipe.Transit?.TakeOrigin(socket) ?? 0;
+                Connections.Add(player, new(socket, grant) { Proxy = grant?.Visit?.Peer ?? (grant == null ? origin : 0) });
+            }
             return true;
         }
         catch { return false; }
+    }
+
+    // 主城首连可以观察网络选角。没有授权单不等于已证明客户端重新选角。
+    internal static bool CanObserveCityJoin(TSPlayer player) {
+        if (!PersonalCandidate || Active is not { Live: false } policy ||
+            !Connections.TryGetValue(player, out var connection) || connection.Proxy == 0 || connection.Grant != null ||
+            !ReferenceEquals(connection.Socket, SocketOf(player.Client.Socket))) return false;
+        try {
+            return connection.Socket.RemoteEndPoint is System.Net.IPEndPoint remote &&
+                DimensionPipe.Matches(connection.Socket, policy.Port, remote.Port);
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { return false; }
+    }
+
+    internal static void CheckAdmissions(UnifierTSL.Servers.ServerContext world) {
+        var current = pipe;
+        current?.UpdateTransit(world);
+        if (world.Main.ServerSideCharacter) current?.CheckAdmissionOnWorld();
+    }
+
+    internal static void Leave(TSPlayer player) {
+        pipe?.Transit?.Leave(player);
+        Connections.Remove(player);
+    }
+
+    internal static string? CityGroup(int cityId, string name) {
+        var account = TShock.UserAccounts.GetUserAccountByID(cityId);
+        return account?.Name == name ? account.Group : null;
+    }
+
+    internal static TSPlayer? LocalPlayer(Socket socket) {
+        foreach (var item in Connections)
+            if (ReferenceEquals(item.Value.Socket, socket)) return item.Key;
+        return null;
+    }
+
+    internal static SscVisit? Arrival(TSPlayer player) =>
+        Connections.TryGetValue(player, out var c) ? c.Grant?.Visit : null;
+
+    internal static bool CurrentPersonalPolicy(TSPlayer player) {
+        if (!Enabled) return true;
+        if (Active is not { } policy || !Connections.TryGetValue(player, out var c) ||
+            c.Proxy == 0 || !ReferenceEquals(c.Socket, SocketOf(player.Client.Socket))) return false;
+        if (!policy.Live) return player.Account != null && (c.Grant == null || c.Grant.Identity.CityId == player.Account.ID);
+        return c.Grant is { Visit.Personal: true } grant && grant.Identity.Realm == policy.Realm &&
+            policy.ResolveGroup(policy.Realm, grant.Identity.CityId, grant.Name) == "superadmin" &&
+            TShock.UserAccounts.FindPersonalAccount(policy.Realm, grant.Identity.CityId, grant.Name)?.ID == player.Account?.ID;
+    }
+
+    internal static bool SourceMatches(TSPlayer player, SscVisit visit) {
+        if (!Connections.TryGetValue(player, out var c) || c.Proxy != visit.Caller ||
+            !ReferenceEquals(c.Socket, visit.Socket) ||
+            player.Name != visit.Route.Name || !ReferenceEquals(c.Socket, SocketOf(player.Client.Socket))) return false;
+        var id = visit.Route.Identity;
+        lock (c) {
+            if (!ReferenceEquals(player.Account, c.LastAccount) || c.Session != id.Session) return false;
+            return Live ? c.Grant?.Identity.CityId == id.CityId && c.Grant.Identity.Generation == id.Generation &&
+                ReferenceEquals(c.Authorized, player.Account) : player.Account?.ID == id.CityId;
+        }
+    }
+
+    internal static bool TargetMatches(TSPlayer player, SscVisit visit) {
+        if (!ReferenceEquals(Arrival(player), visit) || !ReferenceEquals(visit.Socket, SocketOf(player.Client.Socket)) ||
+            !visit.Current || player.GetCurrentServer()?.Main.ServerSideCharacter != Live ||
+            visit.Revision != player.TravelRevision || visit.Route.Name != player.Name ||
+            visit.Account is not UserAccount account || !TShock.UserAccounts.IsCurrentSuperAdmin(account.ID, player.Name))
+            return false;
+        var id = visit.Route.Identity;
+        return Live ? Active?.ResolveGroup(id.Realm, id.CityId, player.Name) == "superadmin" &&
+            TShock.UserAccounts.FindPersonalAccount(id.Realm, id.CityId, player.Name)?.ID == account.ID
+            : account.ID == id.CityId;
     }
 
     private static TransferIdentity? Lookup(string name, int port) {
@@ -146,7 +223,11 @@ internal static class DimensionTransfer
             if (Live) {
                 var group = TShock.Groups.GetGroupByName("default");
                 if (!ssc || group == null || !SafeGroup(group)) return false;
-                account = TShock.UserAccounts.ResolveSurvival(grant.Identity.Realm, grant.Identity.CityId,
+                if (grant.Visit is { Personal: true }) {
+                    if (Active?.ResolveGroup(grant.Identity.Realm, grant.Identity.CityId, grant.Name) != "superadmin") return false;
+                    account = TShock.UserAccounts.FindPersonalAccount(grant.Identity.Realm, grant.Identity.CityId, grant.Name);
+                }
+                else account = TShock.UserAccounts.ResolveSurvival(grant.Identity.Realm, grant.Identity.CityId,
                     grant.Name, TShock.ServerSideCharacterConfig.Settings);
             }
             else account = TShock.UserAccounts.GetUserAccountByID(grant.Identity.CityId);

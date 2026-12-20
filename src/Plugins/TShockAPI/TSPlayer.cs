@@ -409,7 +409,7 @@ namespace TShockAPI
         /// </summary>
         public int DeathsPVE {
             get {
-                if (GetCurrentServer().Main.ServerSideCharacter && !HasPermission(Permissions.bypassssc)) {
+                if (GetCurrentServer().Main.ServerSideCharacter && Ssc.Source == SscSource.Server) {
                     return sscDeathsPVE;
                 }
 
@@ -423,7 +423,7 @@ namespace TShockAPI
         /// </summary>
         public int DeathsPVP {
             get {
-                if (GetCurrentServer().Main.ServerSideCharacter && !HasPermission(Permissions.bypassssc)) {
+                if (GetCurrentServer().Main.ServerSideCharacter && Ssc.Source == SscSource.Server) {
                     return sscDeathsPVP;
                 }
 
@@ -1021,40 +1021,14 @@ namespace TShockAPI
         }
 
         /// <summary>
-        /// Saves the player's inventory to SSC
-        /// </summary>
-        /// <returns>bool - True/false if it saved successfully</returns>
-        public bool SaveServerCharacter() {
-            var server = GetCurrentServer();
-            if (!server.Main.ServerSideCharacter) {
-                return false;
-            }
-            try {
-                if (HasPermission(Permissions.bypassssc)) {
-                    server.Log.Info(GetString($"Skipping SSC save (due to tshock.ignore.ssc) for {Account.Name}"));
-                    return true;
-                }
-                PlayerData.CopyCharacter(this);
-                return TShock.CharacterDB.InsertPlayerData(this);
-            }
-            catch (Exception e) {
-                server.Log.Error(e.Message);
-                return false;
-            }
-        }
-
-        /// <summary>
         /// Sends the players server side character to client
         /// </summary>
         /// <returns>bool - True/false if it saved successfully</returns>
         public bool SendServerCharacter() {
             var server = GetCurrentServer();
-            if (!server.Main.ServerSideCharacter) {
-                return false;
-            }
+            if (!CanRestoreSsc) return false;
             try {
-                PlayerData.RestoreCharacter(this);
-                return true;
+                return PlayerData.TryRestoreCharacter(this, false);
             }
             catch (Exception e) {
                 server.Log.Error(e.Message);
@@ -1309,17 +1283,25 @@ namespace TShockAPI
             var server = GetCurrentServer();
             if (server.Main.ServerSideCharacter) {
                 IsDisabledForSSC = true;
-                if (!IsDisabledPendingTrashRemoval && (!Dead || TPlayer.difficulty != 2)) {
-                    PlayerData.CopyCharacter(this);
-                    TShock.CharacterDB.InsertPlayerData(this);
-                }
+                if (!Dead || TPlayer.difficulty != 2) SaveServerCharacter();
             }
 
+            bool reselect = UsesPersonalCharacter;
+            if (reselect) {
+                EndPersonalSession();
+                SetTemporaryGroup(null);
+            }
+            Ssc.Logout();
+            completeCityUplink = false;
+            personalAccount = null;
+            verifiedJoin = null;
+            uploadSnapshot = null;
             PlayerData = new PlayerData();
             Group = TShock.Groups.GetGroupByName(GetCurrentSettings().DefaultGuestGroupName);
             CancelTimedCommands();
             Account = null;
             IsLoggedIn = false;
+            if (reselect) Disconnect("单人角色已退出，请重新选角后进入。");
         }
 
         /// <summary>

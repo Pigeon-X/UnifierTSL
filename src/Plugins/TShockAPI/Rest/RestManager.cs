@@ -1052,6 +1052,7 @@ namespace TShockAPI
                 return ret;
 
             TSPlayer player = (TSPlayer)ret;
+            if (player.PrivateInventory) return RestError("当前角色不提供实时背包。", "403");
             var server = player.GetCurrentServer();
             var inventory = player.TPlayer.inventory.Where(p => !p.IsAir).ToList();
             var equipment = player.TPlayer.armor.Where(p => !p.IsAir).ToList();
@@ -1086,15 +1087,16 @@ namespace TShockAPI
             }
 
             TSPlayer player = (TSPlayer)ret;
+            if (player.PrivateInventory) return RestError("当前角色不提供实时背包。", "403");
 
             object items = new
             {
-                inventory = player.TPlayer.inventory.Where(i => !i.IsAir).Select(item => (NetItem)item),
-                equipment = player.TPlayer.armor.Where(i => !i.IsAir).Select(item => (NetItem)item),
-                dyes = player.TPlayer.dye.Where(i => !i.IsAir).Select(item => (NetItem)item),
-                piggy = player.TPlayer.bank.item.Where(i => !i.IsAir).Select(item => (NetItem)item),
-                safe = player.TPlayer.bank2.item.Where(i => !i.IsAir).Select(item => (NetItem)item),
-                forge = player.TPlayer.bank3.item.Where(i => !i.IsAir).Select(item => (NetItem)item)
+                inventory = player.TPlayer.inventory.Where(i => !i.IsAir).Select(item => (NetItem)item).ToArray(),
+                equipment = player.TPlayer.armor.Where(i => !i.IsAir).Select(item => (NetItem)item).ToArray(),
+                dyes = player.TPlayer.dye.Where(i => !i.IsAir).Select(item => (NetItem)item).ToArray(),
+                piggy = player.TPlayer.bank.item.Where(i => !i.IsAir).Select(item => (NetItem)item).ToArray(),
+                safe = player.TPlayer.bank2.item.Where(i => !i.IsAir).Select(item => (NetItem)item).ToArray(),
+                forge = player.TPlayer.bank3.item.Where(i => !i.IsAir).Select(item => (NetItem)item).ToArray()
             };
 
             return new RestObject

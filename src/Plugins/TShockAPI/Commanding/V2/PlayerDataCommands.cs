@@ -14,36 +14,9 @@ namespace TShockAPI.Commanding.V2
         public static CommandOutcome Execute([FromAmbientContext] TSExecutionContext context) {
             var scopedServer = context.Executor.SourceServer;
 
-            List<TSPlayer> playersToSave = [];
-            foreach (var player in TShock.Players) {
-                if (player is null) {
-                    continue;
-                }
-
-                var playerServer = player.GetCurrentServer();
-                if (playerServer is null) {
-                    continue;
-                }
-
-                if (scopedServer is not null && playerServer != scopedServer) {
-                    continue;
-                }
-
-                if (!playerServer.Main.ServerSideCharacter || !player.IsLoggedIn || player.IsDisabledPendingTrashRemoval) {
-                    continue;
-                }
-
-                playersToSave.Add(player);
-            }
-            int saved = 0;
-            foreach (var player in playersToSave) {
-                if (!player.IsLoggedIn || player.State < (int)ConnectionState.Complete) continue;
-                player.PlayerData.CopyCharacter(player);
-                if (TShock.CharacterDB.InsertPlayerData(player, true)) saved++;
-            }
-            return saved == playersToSave.Count
-                ? CommandOutcome.Success($"SSC 已保存 {saved} 个角色。")
-                : CommandOutcome.Error($"SSC 已保存 {saved} 个角色，{playersToSave.Count - saved} 个未保存。");
+            var (saved, skipped, failed) = TSPlayer.SaveCharacters(scopedServer);
+            string summary = $"SSC 已保存 {saved} 个角色，跳过 {skipped} 个，失败 {failed} 个。";
+            return failed == 0 ? CommandOutcome.Success(summary) : CommandOutcome.Error(summary);
         }
     }
 
@@ -65,21 +38,8 @@ namespace TShockAPI.Commanding.V2
                 return CommandOutcome.Error(GetString("Server-side characters is disabled."));
             }
 
-            if (matchedPlayer.IsLoggedIn) {
-                return CommandOutcome.Error(GetString("Player \"{0}\" is already logged in.", matchedPlayer.Name));
-            }
-
-            if (!matchedPlayer.LoginFailsBySsi) {
-                return CommandOutcome.Error(GetString("Player \"{0}\" has to perform a /login attempt first.", matchedPlayer.Name));
-            }
-
-            if (matchedPlayer.IsDisabledPendingTrashRemoval) {
-                return CommandOutcome.Error(GetString("Player \"{0}\" has to reconnect first, because they need to delete their trash.", matchedPlayer.Name));
-            }
-
-            if (!TShock.CharacterDB.InsertPlayerData(matchedPlayer))
-                return CommandOutcome.Error("SSC 未写入，未覆盖角色存档。请核对登录和角色归属。");
-            return CommandOutcome.Success(GetString("Server-side character data from \"{0}\" has been replaced by their current local data.", matchedPlayer.Name));
+            // 此旧命令面向登录失败的玩家。未核验账号时无权覆盖，已登录也不属于此命令的适用范围。
+            return CommandOutcome.Error("无法确认可覆盖的单人角色，未写入任何角色数据。");
         }
 
         [MismatchHandler]
@@ -126,11 +86,7 @@ namespace TShockAPI.Commanding.V2
                 return CommandOutcome.Error(GetString("The target player has not logged in yet."));
             }
 
-            if (!TShock.CharacterDB.InsertSpecificPlayerData(targetPlayer, targetPlayer.DataWhenJoined)) {
-                return CommandOutcome.Error(GetString("Failed to upload your character data to the server. Are you logged-in to an account?"));
-            }
-
-            targetPlayer.DataWhenJoined.RestoreCharacter(targetPlayer);
+            if (!targetPlayer.TryUploadJoin(out var error)) return CommandOutcome.Error(error);
             var builder = CommandOutcome.SuccessBuilder(GetString("The player's character data was successfully uploaded from their initial connection."));
             builder.AddPlayerSuccess(
                 targetPlayer,

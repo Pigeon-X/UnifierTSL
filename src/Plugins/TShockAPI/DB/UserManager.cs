@@ -64,6 +64,9 @@ namespace TShockAPI.DB
             if (service is not { Live: true } || service.Realm != realm) throw new InvalidOperationException();
             string currentGroup = service.ResolveGroup(realm, cityId, name);
             if (currentGroup is not ("default" or "superadmin")) throw new InvalidDataException("账号组无效");
+            // 预检后授权可能变化。v1 只能发放服档交接，不能为后来升权的账号创建映射或种档。
+            if (DimensionTransfer.PersonalCandidate && currentGroup != "default")
+                throw new InvalidDataException("本次交接未确认单人角色，请重新选角后进入。");
             var link = db.GetTable<DimensionAccount>().SingleOrDefault(x => x.Origin == key);
             var users = db.GetTable<UserTable>();
             UserTable row;
@@ -94,6 +97,25 @@ namespace TShockAPI.DB
             transaction.Commit();
             return LoadUserAccountFromTable(new UserAccount(), row);
         }
+        // 个人交接只认可已经存在的本地映射，不创建账号、种档或同步组。
+        internal UserAccount? FindPersonalAccount(Guid realm, int cityId, string name) {
+            using var db = _dbFactory();
+            string origin = $"{realm:N}/{cityId}";
+            var id = db.GetTable<DimensionAccount>().Where(x => x.Origin == origin).Select(x => x.LiveId).SingleOrDefault();
+            if (id <= 0 || db.GetTable<DimensionAccount>().Count(x => x.LiveId == id) != 1) return null;
+            var row = db.GetTable<UserTable>().SingleOrDefault(x => x.ID == id);
+            return row != null && row.Username == name && row.Usergroup == "superadmin" && string.IsNullOrEmpty(row.UUID)
+                ? LoadUserAccountFromTable(new UserAccount(), row) : null;
+        }
+
+        // 只复核持久账号组，不加载口令、UUID 等无关字段。
+        internal bool IsCurrentSuperAdmin(int id, string name) {
+            using var db = _dbFactory();
+            var account = db.GetTable<UserTable>().Where(row => row.ID == id)
+                .Select(row => new { row.Username, row.Usergroup }).SingleOrDefault();
+            return account?.Username == name && account.Usergroup == "superadmin";
+        }
+
         public UserAccountManager(DataConnection db) {
             _dbFactory = DataConnectionFactory.FromPrototype(db);
 

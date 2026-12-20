@@ -179,26 +179,9 @@ namespace TShockAPI.Commanding.V2
                     return CommandOutcome.Error(GetString("Login attempt failed - see the message above."));
                 }
 
-                var validatedGroup = group!;
-                tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
-                if (server.Main.ServerSideCharacter && TShock.CharacterDB.IsSeededAppearanceMissing(tsPlayer.PlayerData)) {
-                    TShock.CharacterDB.SyncSeededAppearance(account, tsPlayer);
-                    tsPlayer.PlayerData = TShock.CharacterDB.GetPlayerData(tsPlayer, account.ID);
-                }
-
-                tsPlayer.Group = validatedGroup;
-                tsPlayer.SetTemporaryGroup(null);
-                tsPlayer.Account = account;
-                tsPlayer.IsLoggedIn = true;
-                tsPlayer.IsDisabledForSSC = false;
-
-                if (server.Main.ServerSideCharacter) {
-                    if (context.Executor.HasPermission(Permissions.bypassssc)) {
-                        tsPlayer.PlayerData.CopyCharacter(tsPlayer);
-                        TShock.CharacterDB.InsertPlayerData(tsPlayer);
-                    }
-
-                    tsPlayer.PlayerData.RestoreCharacter(tsPlayer);
+                if (!tsPlayer.BeginCharacterLogin(server, account, group!, false, false, out var failure)) {
+                    tsPlayer.RejectCharacterLogin(failure);
+                    return CommandOutcome.Error(failure);
                 }
 
                 tsPlayer.LoginFailsBySsi = false;
@@ -224,6 +207,7 @@ namespace TShockAPI.Commanding.V2
                 if (!usingUuid)
                     TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
                 PlayerHooks.OnPlayerPostLogin(tsPlayer);
+                if (!tsPlayer.CheckPersonalCharacter()) return CommandOutcome.Error("单人角色授权已变化，请重新选角后进入。");
                 return CommandOutcome.SuccessBuilder(GetString("Authenticated as {0} successfully.", account.Name))
                     .AddLog(LogLevel.Info, GetString("{0} authenticated successfully as user: {1}.", context.Executor.Name, account.Name))
                     .Build();

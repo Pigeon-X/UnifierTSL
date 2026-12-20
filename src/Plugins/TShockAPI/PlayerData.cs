@@ -151,7 +151,7 @@ namespace TShockAPI
 			this.shirtColor = player.TPlayer.shirtColor;
 			this.underShirtColor = player.TPlayer.underShirtColor;
 			this.shoeColor = player.TPlayer.shoeColor;
-			this.hideVisuals = player.TPlayer.hideVisibleAccessory;
+			this.hideVisuals = (bool[])player.TPlayer.hideVisibleAccessory.Clone();
 			this.skinColor = player.TPlayer.skinColor;
 			this.eyeColor = player.TPlayer.eyeColor;
 			this.questsCompleted = player.TPlayer.anglerQuestsFinished;
@@ -292,6 +292,29 @@ namespace TShockAPI
 
 		internal bool TryRestoreCharacter(TSPlayer player, bool transfer)
 		{
+			if (!player.CanRestoreSsc || ReferenceEquals(this, player.DataWhenJoined) && !player.CanUploadJoin)
+				return false;
+			return ApplyCharacter(player, transfer, false);
+		}
+
+		internal bool ApplyPersonal(TSPlayer player) => player.UsesPersonalCharacter &&
+			player.AwaitingPersonal && ApplyCharacter(player, true, true);
+
+		internal void SyncPersonal(TSPlayer player)
+		{
+			var server = player.GetCurrentServer();
+			server.NetMessage.SendData(MessageID.SyncLoadout, remoteClient: player.Index,
+				number: player.Index, number2: player.TPlayer.CurrentLoadoutIndex);
+			for (int slot = 0; slot < PlayerItemSlotID.Count; slot++)
+				if (GetDataHandlers.NetworkSlotToInternalSlot(slot) >= 0)
+					server.NetMessage.SendData(5, player.Index, -1, NetworkText.Empty, player.Index, slot);
+			server.NetMessage.SendData(4, player.Index, -1, NetworkText.FromLiteral(player.Name), player.Index);
+			server.NetMessage.SendData(42, player.Index, -1, NetworkText.Empty, player.Index);
+			server.NetMessage.SendData(16, player.Index, -1, NetworkText.Empty, player.Index);
+		}
+
+		private bool ApplyCharacter(TSPlayer player, bool transfer, bool personal)
+		{
 			var server = player.GetCurrentServer();
 			var tplayer = player.TPlayer;
 
@@ -303,13 +326,16 @@ namespace TShockAPI
 
 			tplayer.statLife = this.health;
 			tplayer.statLifeMax = this.maxHealth;
-			tplayer.statMana = this.maxMana;
+			tplayer.statMana = personal ? this.mana : this.maxMana;
 			tplayer.statManaMax = this.maxMana;
-			tplayer.SpawnX = this.spawnX;
-			tplayer.SpawnY = this.spawnY;
-			if (!TShock.ServerSideCharacterConfig.Settings.KeepPlayerAppearance)
+			if (!personal)
+			{
+				tplayer.SpawnX = this.spawnX;
+				tplayer.SpawnY = this.spawnY;
+				tplayer.anglerQuestsFinished = this.questsCompleted;
+			}
+			if (personal || !TShock.ServerSideCharacterConfig.Settings.KeepPlayerAppearance)
 				tplayer.hairDye = this.hairDye;
-			tplayer.anglerQuestsFinished = this.questsCompleted;
 			tplayer.UsingBiomeTorches = this.usingBiomeTorches == 1;
 			tplayer.happyFunTorchTime = this.happyFunTorchTime == 1;
 			tplayer.unlockedBiomeTorches = this.unlockedBiomeTorches == 1;
@@ -323,19 +349,21 @@ namespace TShockAPI
 			tplayer.usedAmbrosia = this.usedAmbrosia == 1;
 			tplayer.unlockedSuperCart = this.unlockedSuperCart == 1;
 			tplayer.enabledSuperCart = this.enabledSuperCart == 1;
-			player.sscDeathsPVE = this.deathsPVE;
-			player.sscDeathsPVP = this.deathsPVP;
-			tplayer.numberOfDeathsPVE = this.deathsPVE;
-			tplayer.numberOfDeathsPVP = this.deathsPVP;
-			tplayer.team = this.team;
-
-			string pvpMode = TShock.Config.GetServerSettings(server.Name).PvPMode.ToLowerInvariant();
-			if (pvpMode == PvPModes.PvPWithNoTeam)
-				tplayer.team = PlayerTeamID.None;
+			if (!personal)
+			{
+				player.sscDeathsPVE = this.deathsPVE;
+				player.sscDeathsPVP = this.deathsPVP;
+				tplayer.numberOfDeathsPVE = this.deathsPVE;
+				tplayer.numberOfDeathsPVP = this.deathsPVP;
+				tplayer.team = this.team;
+				string pvpMode = TShock.Config.GetServerSettings(server.Name).PvPMode.ToLowerInvariant();
+				if (pvpMode == PvPModes.PvPWithNoTeam)
+					tplayer.team = PlayerTeamID.None;
+			}
 
 			tplayer.extraAccessory = extraSlot.HasValue && extraSlot.Value == 1;
 
-			if (!TShock.ServerSideCharacterConfig.Settings.KeepPlayerAppearance)
+			if (personal || !TShock.ServerSideCharacterConfig.Settings.KeepPlayerAppearance)
 			{
 				if (this.voiceVariant != null)
 					tplayer.voiceVariant = this.voiceVariant.Value;
@@ -362,7 +390,7 @@ namespace TShockAPI
 			}
 
 			if (this.hideVisuals != null)
-				tplayer.hideVisibleAccessory = this.hideVisuals;
+				tplayer.hideVisibleAccessory = (bool[])this.hideVisuals.Clone();
 			else
 				tplayer.hideVisibleAccessory = new bool[tplayer.hideVisibleAccessory.Length];
 
@@ -570,6 +598,8 @@ namespace TShockAPI
 					}
 				}
 			}
+
+			if (personal) return true;
 
 			// Just like in MessageBuffer when the client receives a ContinueConnecting, let's sync the CurrentLoadoutIndex _before_ any of
 			// the items.

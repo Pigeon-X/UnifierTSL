@@ -17,6 +17,7 @@ using UnifierTSL.Commanding.Composition;
 using UnifierTSL.Events.Core;
 using UnifierTSL.Events.Handlers;
 using UnifierTSL.Servers;
+using UnifierTSL.Extensions;
 using static TShockAPI.TShock;
 
 namespace TShockAPI
@@ -57,6 +58,8 @@ namespace TShockAPI
             UnifierApi.EventHub.Coordinator.JoinServer.Register(OnJoinServer, HandlerPriority.Higher + 1);
             UnifierApi.EventHub.Coordinator.PostServerTransfer.Register(OnTransfer, HandlerPriority.Higher + 1);
             TShock.DisposingEvent += () => UnifierApi.EventHub.Coordinator.PostServerTransfer.UnRegister(OnTransfer);
+            UnifierApi.EventHub.Game.IdleUpdate.Register(OnIdleAdmission, HandlerPriority.Normal);
+            TShock.DisposingEvent += () => UnifierApi.EventHub.Game.IdleUpdate.UnRegister(OnIdleAdmission);
             On.Terraria.Main.Update += OnUpdate;
             On.OTAPI.HooksSystemContext.WorldGenSystemContext.InvokeHardmodeTileUpdate += OnHardUpdate;
             On.Terraria.WorldGenSystemContext.StartHardmode += OnStartHardMode;
@@ -137,6 +140,12 @@ namespace TShockAPI
         static void OnPlayerPreLogin(Hooks.PlayerPreLoginEventArgs args) {
             if (args.Player.IsLoggedIn)
                 args.Player.SaveServerCharacter();
+        }
+
+        // An empty destination has no routed players before it grants admission.
+        // Only drain admission work here. Do not simulate a tick or update player state.
+        static void OnIdleAdmission(ref ReadonlyNoCancelEventArgs<ServerEvent> args) {
+            if (DimensionTransfer.PersonalCandidate) DimensionTransfer.CheckAdmissions(args.Content.Server);
         }
 
         static void OnUpdate(On.Terraria.Main.orig_Update orig, Terraria.Main self, RootContext root, GameTime gameTime) {
@@ -241,10 +250,14 @@ namespace TShockAPI
         /// <summary>OnUpdate - Called when ever the server ticks.</summary>
         /// <param name="args">args - EventArgs args</param>
         static void OnUpdate(ServerContext server) {
+            if (DimensionTransfer.PersonalCandidate) DimensionTransfer.CheckAdmissions(server);
             var data = server.GetExtension<TSServerData>();
             long now = Environment.TickCount64;
             foreach (var player in Players) {
-                if (player == null || !player.HasTimedCommands || !OwnsActivePlayer(server, player)) continue;
+                if (player == null) continue;
+                if (player.NeedsTransitCheck && player.GetCurrentServer() == server) player.ExpirePersonal(now);
+                if (!player.HasTimedCommands || !OwnsActivePlayer(server, player)) continue;
+                if (!player.CheckPersonalCharacter()) continue;
                 try { player.UpdateTimedCommands(server, now); }
                 catch (Exception error) {
                     player.CancelWorldCommands();
@@ -265,7 +278,7 @@ namespace TShockAPI
                     // prevent null point exceptions
                     if (player != null && player.IsLoggedIn && !player.IsDisabledPendingTrashRemoval && player.GetCurrentServer() == server) {
                         // Capture equipment, loadouts and banks on the owning world before persistence.
-                        if (player.State >= (int)ConnectionState.Complete && !player.SaveServerCharacter())
+                        if (player.CanSaveServerCharacter && !player.SaveServerCharacter())
                             server.Log.Error($"[SSC] Periodic save failed for account {player.Account.ID} in {server.Name}.");
                     }
                 }
@@ -293,6 +306,7 @@ namespace TShockAPI
 
             foreach (TSPlayer player in Players) {
                 if (player != null && OwnsActivePlayer(server, player)) {
+                    if (!player.CheckPersonalCharacter(recheckAccount: true)) continue;
                     Bouncer.PruneProjectiles(player);
                     if (player.TilesDestroyed != null) {
                         if (player.TileKillThreshold >= setting.TileKillThreshold) {
@@ -525,6 +539,11 @@ namespace TShockAPI
                 return;
             }
             Players[player.Index] = player;
+            // 初始 SyncPlayer 由协调器在选定世界前处理。用同一次连接的原始人物核对世界内属性。
+            if (!DimensionTransfer.Enabled || DimensionTransfer.CanObserveCityJoin(player)) {
+                var appearance = args.Content.Player.CreateSyncPacket(player.Index);
+                player.RememberJoinAppearance(() => appearance.Equals(player.TPlayer.CreateSyncPacket(player.Index)));
+            }
 
             var ip = Utils.GetRealIP(client.Socket.GetRemoteAddress().ToString()!);
             player.IP = ip;
@@ -560,9 +579,15 @@ namespace TShockAPI
             if (tsplr == null) {
                 return;
             }
+            DimensionTransfer.Leave(tsplr);
+            tsplr.EndPersonalSession();
+            var server = tsplr.GetCurrentServer();
+            // 保存时仍须拥有本槽位；摘除后旧 TSPlayer 无权再向此账号写入。
+            if (server != null && tsplr.ReceivedInfo && tsplr.CanSaveServerCharacter &&
+                (!tsplr.Dead || tsplr.TPlayer.difficulty != 2) && !tsplr.SaveServerCharacter())
+                server.Log.Error("[SSC] 离线角色保存失败。");
             Players[who] = null;
             tsplr.CancelTimedCommands();
-            var server = tsplr.GetCurrentServer();
             if (server is null) {
                 return;
             }
@@ -588,11 +613,6 @@ namespace TShockAPI
                     Utils.Broadcast(server, GetString("{0} has left.", tsplr.Name), Color.Yellow);
                 Log.Info(GetString("{0} disconnected.", tsplr.Name));
 
-                if (tsplr.IsLoggedIn && !tsplr.IsDisabledPendingTrashRemoval && server.Main.ServerSideCharacter && (!tsplr.Dead || tsplr.TPlayer.difficulty != 2)) {
-                    tsplr.PlayerData.CopyCharacter(tsplr);
-                    CharacterDB.InsertPlayerData(tsplr);
-                }
-
                 if (settings.RememberLeavePos && !tsplr.LoginHarassed) {
                     RememberedPos.InsertLeavePos(server.Main.worldID.ToString(), tsplr.Name, tsplr.IP, (int)(tsplr.X / 16), (int)(tsplr.Y / 16));
                 }
@@ -615,7 +635,7 @@ namespace TShockAPI
         private static void OnMessage(ref ReadonlyEventArgs<MessageEvent> args) {
             if (args.Content.Sender.IsClient) {
                 var tsplr = Players[args.Content.Sender.UserId];
-                if (tsplr == null) {
+                if (tsplr == null || !tsplr.CheckPersonalCharacter()) {
                     args.Handled = true;
                     return;
                 }
@@ -775,13 +795,21 @@ namespace TShockAPI
         }
 
         private static void OnGetData(ref ReadonlyEventArgs<ProcessPacketEvent> args) {
+            if (args.Content.EventType == ProcessPacketEventType.BeforeAllLogic &&
+                Players[args.Content.ReceiveFrom.ID] is { } candidate &&
+                (candidate.Ssc.Source == SscSource.Rejected ||
+                 candidate.AwaitingPersonal && args.Content.RawData is not [67, 0, 0, ..] ||
+                 candidate.BlockEarlyCharacter(args.Content.RawData[0]))) {
+                args.Handled = args.StopPropagation = true;
+                return;
+            }
             if (args.Content.EventType is not ProcessPacketEventType.BeforeOriginalProcess) {
                 return;
             }
             var type = (PacketTypes)args.Content.RawData[0];
 
             var player = TShock.Players[args.Content.ReceiveFrom.ID];
-            if (player == null || !player.ConnectionAlive) {
+            if (player == null || !player.ConnectionAlive || player.Ssc.Source == SscSource.Rejected) {
                 args.Handled = true;
                 args.StopPropagation = true;
                 return;
