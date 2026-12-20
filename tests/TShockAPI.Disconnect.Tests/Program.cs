@@ -49,6 +49,33 @@ Check(!owns(owner, p), "slot reused");
 TShock.Players[p.Index] = null;
 Check(!owns(owner, p), "slot released");
 
+var reset = typeof(MiscHandler).GetMethod("OwnsTerminatedSocket", BindingFlags.NonPublic | BindingFlags.Static);
+if (reset == null)
+{
+    Console.Error.WriteLine("FAIL no cleanup for a terminated socket whose LeaveEvent was skipped");
+    return 1;
+}
+var isOwner = reset.CreateDelegate<Func<ServerContext, int, Terraria.RemoteClient, bool>>();
+var socket = Stub<Terraria.RemoteClient>();
+socket.Id = p.Index;
+UnifierTSL.UnifiedServerCoordinator.globalClients[p.Index] = socket;
+TShock.Players[p.Index] = p;
+entity.active = false;
+typeof(Terraria.RemoteClient).GetField("_status", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!
+    .SetValue(socket, (int)Terraria.RemoteClient.ConnStatus.PendingTermination);
+socket.State = 10;
+Check(!isOwner(owner, p.Index, socket), "not terminated yet");
+socket.ApproveTermination();
+Check(!socket.IsActive && socket.State == 0, "termination clears the login state before reset");
+Check(isOwner(owner, p.Index, socket), "owner is inactive on transport teardown");
+Check(!isOwner(other, p.Index, socket), "wrong world");
+Check(!isOwner(owner, -1, socket), "bad slot");
+UnifierTSL.UnifiedServerCoordinator.globalClients[p.Index] = Stub<Terraria.RemoteClient>();
+Check(!isOwner(owner, p.Index, socket), "socket replaced");
+UnifierTSL.UnifiedServerCoordinator.globalClients[p.Index] = socket;
+TShock.Players[p.Index] = null;
+Check(!isOwner(owner, p.Index, socket), "leave already processed");
+
 for (int mask = 0; mask < 64; mask++)
 {
     p.IsDisabledForSSC = (mask & 1) != 0;
