@@ -25,7 +25,15 @@ namespace TShockAPI.Commanding.V2
             TShock.UserAccounts.AddUserAccount(account);
             if (!ReferenceEquals(TShock.Players[player.Index], player) || player.Name != account.Name) return false;
             LoginCommand.ExecutePassword(context, password);
-            return player.IsLoggedIn && player.Account?.Name == account.Name;
+            if (!player.IsLoggedIn || player.Account is not { ID: > 0 } logged || logged.Name != account.Name ||
+                logged.Group != "default" || logged.Password != account.Password || !player.ConnectionAlive ||
+                !ReferenceEquals(TShock.Players[player.Index], player) || !ReferenceEquals(player.GetCurrentServer(), server))
+                return false;
+            var setting = TShock.Config.GetServerSettings(server.Name);
+            if (DimensionTransfer.Enabled && !DimensionTransfer.Live &&
+                MainlineRules.AllowUuid(logged.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin))
+                TShock.UserAccounts.RememberPasswordLogin(logged, player.UUID);
+            return true;
         }
     }
 
@@ -203,7 +211,7 @@ namespace TShockAPI.Commanding.V2
                     tsPlayer.LoginHarassed = false;
                 }
 
-                // Auto-enrollment also calls ExecutePassword. Only the join prompt can remember a device.
+                // Only the verified enrollment caller or the join prompt may remember a device.
                 if (!usingUuid)
                     TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
                 PlayerHooks.OnPlayerPostLogin(tsPlayer);

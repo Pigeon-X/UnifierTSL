@@ -37,7 +37,15 @@ public partial class UserAccountManager
         }
     }
 
-    // Only called after a successful password challenge, never on registration or a transfer.
+    // A password-only login must not leave an older, lower-privilege stamp reusable.
+    internal void ForgetVerifiedDevice(UserAccount account) {
+        if (account.ID <= 0) return;
+        EnsureDevices();
+        using var db = _dbFactory();
+        db.GetTable<VerifiedDevice>().Where(d => d.AccountId == account.ID).Delete();
+    }
+
+    // Only after a successful password challenge or verified new-account enrollment. Never on a transfer.
     internal void RememberPasswordLogin(UserAccount account, string uuid) {
         if (account.ID <= 0 || string.IsNullOrEmpty(account.Password) || string.IsNullOrWhiteSpace(uuid))
             return;

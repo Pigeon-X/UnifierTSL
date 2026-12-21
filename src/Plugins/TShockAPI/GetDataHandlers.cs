@@ -428,6 +428,15 @@ namespace TShockAPI
                     args.StopPropagation = true;
                     return;
             }
+            if (account == null && !setting.DisableLoginBeforeJoin && string.IsNullOrEmpty(setting.ServerPassword) &&
+                JoinRegistration.Begin(tsPlayer) is { } prompt) {
+                tsPlayer.RequiresPassword = true;
+                server.NetMessage.SendData((int)PacketTypes.Status, tsPlayer.Index, -1, NetworkText.FromLiteral(prompt));
+                server.NetMessage.SendData((int)PacketTypes.PasswordRequired, tsPlayer.Index);
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
+            }
             if ((account != null && !setting.DisableLoginBeforeJoin) || !string.IsNullOrEmpty(setting.ServerPassword)) {
                 tsPlayer.RequiresPassword = true;
                 if (DimensionTransfer.Enabled && !DimensionTransfer.Live && account != null && !setting.DisableLoginBeforeJoin)
@@ -1023,6 +1032,7 @@ namespace TShockAPI
             }
 
             var account = TShock.UserAccounts.GetUserAccountByName(tsPlayer.Name);
+            if (!StillConnected() || !JoinRegistration.Complete(tsPlayer, password, ref account) || !StillConnected()) return;
             if (account != null && !setting.DisableLoginBeforeJoin) {
                 bool accepted = account.VerifyPassword(password);
                 if (!StillConnected()) return;
@@ -1050,8 +1060,10 @@ namespace TShockAPI
                     server.Log.Info(GetString($"{tsPlayer.Name} authenticated successfully as user {tsPlayer.Name}."));
                     if (!DimensionTransfer.Live && MainlineRules.AllowUuid(account.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin))
                         TShock.UserAccounts.RememberPasswordLogin(account, tsPlayer.UUID);
-                    else
+                    else {
+                        if (!DimensionTransfer.Live) TShock.UserAccounts.ForgetVerifiedDevice(account);
                         TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
+                    }
                     Hooks.PlayerHooks.OnPlayerPostLogin(tsPlayer);
                     tsPlayer.CheckPersonalCharacter();
 
