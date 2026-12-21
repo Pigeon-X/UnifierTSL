@@ -755,6 +755,15 @@ namespace TShockAPI
             return true;
         }
 
+        // Only an explicit hook grant can extend construction reach. Group wildcards,
+        // chest interactions, item pickup and combat keep the normal range checks.
+        internal bool IsInBuildRange(int x, int y, int range = 32) {
+            var world = GetCurrentServer().Main;
+            if ((uint)x >= world.maxTilesX || (uint)y >= world.maxTilesY) return false;
+            return IsInRange(x, y, range) ||
+                PlayerHooks.OnPlayerPermission(this, "custom.role.build.unlimited") == PermissionHookResult.Granted;
+        }
+
         private enum BuildPermissionFailPoint
         {
             GeneralBuild,
@@ -864,7 +873,7 @@ namespace TShockAPI
             var server = GetCurrentServer();
             // The goal is to short circuit ASAP.
             // A subsequent call to HasBuildPermission can figure this out if not explicitly ice.
-            if (!GetCurrentSettings().AllowIce) {
+            if (!GetCurrentSettings().AllowIce || PlayerHooks.OnPlayerHasBuildPermission(this, x, y) == PermissionHookResult.Denied) {
                 return false;
             }
 

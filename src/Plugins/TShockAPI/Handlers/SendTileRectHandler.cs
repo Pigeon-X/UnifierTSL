@@ -554,7 +554,7 @@ namespace TShockAPI.Handlers
 					int realX = rect.TilePosX + x;
 					int realY = rect.TilePosY + y;
 
-					if (!player.IsInRange(realX, realY))
+					if (!player.IsInBuildRange(realX, realY))
 					{
 						return false;
 					}

@@ -25,7 +25,7 @@ namespace TShockAPI.Handlers
             }
 
             if (setting.DisableBuild || tsPlayer.IsBeingDisabled() || tsPlayer.IsBouncerThrottled() ||
-                !tsPlayer.HasBuildPermission(pos.X, pos.Y) || !tsPlayer.IsInRange(pos.X, pos.Y)) {
+                !tsPlayer.HasBuildPermission(pos.X, pos.Y) || !tsPlayer.IsInBuildRange(pos.X, pos.Y)) {
                 // Reject silently; TileEdit handling already reports actionable diagnostics.
                 args.HandleMode = PacketHandleMode.Cancel;
                 args.StopPropagation = true;

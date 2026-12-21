@@ -1264,7 +1264,7 @@ namespace TShockAPI
                 { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
             }
 
-            if (!tsPlayer.IsInRange(x, y)) {
+            if (!tsPlayer.IsInBuildRange(x, y)) {
                 tsPlayer.SendData(PacketTypes.SignNew, "", id);
                 server.Log.Debug(GetString("GetDataHandlers / HandleSign rejected sign range check {0}", tsPlayer.Name));
                 { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
@@ -1565,7 +1565,7 @@ namespace TShockAPI
 
             if (tsPlayer.IsBouncerThrottled() ||
                 !tsPlayer.HasPaintPermission(x, y) ||
-                !tsPlayer.IsInRange(x, y)) {
+                !tsPlayer.IsInBuildRange(x, y)) {
                 server.Log.Debug(GetString("GetDataHandlers / HandlePaintTile rejected throttle/permission/range check {0}", tsPlayer.Name));
                 tsPlayer.SendData(PacketTypes.PaintTile, "", x, y, server.Main.tile[x, y].color());
                 { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }
@@ -1610,7 +1610,7 @@ namespace TShockAPI
 
             if (tsPlayer.IsBouncerThrottled() ||
                 !tsPlayer.HasPaintPermission(x, y) ||
-                !tsPlayer.IsInRange(x, y)) {
+                !tsPlayer.IsInBuildRange(x, y)) {
                 server.Log.Debug(GetString("GetDataHandlers / HandlePaintWall rejected throttle/permission/range {0}", tsPlayer.Name));
                 tsPlayer.SendData(PacketTypes.PaintWall, "", x, y, server.Main.tile[x, y].wallColor());
                 { args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true; return; }

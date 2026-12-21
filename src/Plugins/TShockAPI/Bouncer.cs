@@ -1209,7 +1209,7 @@ namespace TShockAPI
                 }
 
                 //make sure it isnt a snake coil related edit so it doesnt spam debug logs with range check failures
-                if (((action == TileEditAction.PlaceTile && editData != TileID.MysticSnakeRope) || (action == TileEditAction.KillTile && tile.type != TileID.MysticSnakeRope)) && !tsPlayer.IsInRange(tileX, tileY))
+                if (((action == TileEditAction.PlaceTile && editData != TileID.MysticSnakeRope) || (action == TileEditAction.KillTile && tile.type != TileID.MysticSnakeRope)) && !tsPlayer.IsInBuildRange(tileX, tileY))
                 {
                     if (action == TileEditAction.PlaceTile && (editData == TileID.Rope || editData == TileID.SilkRope || editData == TileID.VineRope || editData == TileID.WebRope || editData == TileID.MysticSnakeRope))
                     {
@@ -2055,7 +2055,7 @@ namespace TShockAPI
                 return;
             }
 
-            if (!tsPlayer.IsInRange(tileX, tileY))
+            if (!tsPlayer.IsInBuildRange(tileX, tileY))
             {
                 server.Log.Debug(GetString("Bouncer / OnPlaceChest rejected from range check from {0}", tsPlayer.Name));
                 tsPlayer.SendTileSquareCentered(tileX, tileY, 3);
@@ -2313,7 +2313,7 @@ namespace TShockAPI
                 return;
             }
 
-            if (!wasThereABombNearby && !tsPlayer.IsInRange(tileX, tileY, 16))
+            if (!wasThereABombNearby && !tsPlayer.IsInBuildRange(tileX, tileY, 16))
             {
                 server.Log.Debug(GetString("Bouncer / OnLiquidSet rejected range checks from {0}", tsPlayer.Name));
                 tsPlayer.SendTileSquareCentered(tileX, tileY, 1);
@@ -2893,7 +2893,7 @@ namespace TShockAPI
                     || type != TileID.VineRope
                     || type != TileID.WebRope
                     || type != TileID.MysticSnakeRope)
-                    && !tsPlayer.IsInRange(x, y))
+                    && !tsPlayer.IsInBuildRange(x, y))
             {
                 server.Log.Debug(GetString("Bouncer / OnPlaceObject rejected range checks from {0}", tsPlayer.Name));
                 tsPlayer.SendTileSquareCentered(x, y, 4);
@@ -2949,7 +2949,7 @@ namespace TShockAPI
                 return;
             }
 
-            if (!tsPlayer.IsInRange(pos.X, pos.Y))
+            if (!tsPlayer.IsInBuildRange(pos.X, pos.Y))
             {
                 server.Log.Debug(GetString("Bouncer / OnPlaceTileEntity rejected range checks from {0}", tsPlayer.Name));
                 args.HandleMode = PacketHandleMode.Cancel; args.StopPropagation = true;
@@ -2998,7 +2998,7 @@ namespace TShockAPI
                 return;
             }
 
-            if (!tsPlayer.IsInRange(pos.X, pos.Y))
+            if (!tsPlayer.IsInBuildRange(pos.X, pos.Y))
             {
                 server.Log.Debug(GetString("Bouncer / OnPlaceItemFrame rejected range checks from {0}", tsPlayer.Name));
                 server.NetMessage.SendData((int)PacketTypes.UpdateTileEntity, -1, -1, NetworkText.Empty, itemFrame.ID, 0, 1);
@@ -3418,7 +3418,7 @@ namespace TShockAPI
                 return;
             }
 
-            if (!tsPlayer.IsInRange(pos.X, pos.Y))
+            if (!tsPlayer.IsInBuildRange(pos.X, pos.Y))
             {
                 server.Log.Debug(GetString("Bouncer / OnFoodPlatterTryPlacing rejected range checks from {0}", tsPlayer.Name));
                 tsPlayer.SendTileSquareCentered(pos.X, pos.Y, 1);
@@ -3476,7 +3476,7 @@ namespace TShockAPI
                 return;
             }
 
-            if (!tsPlayer.IsInRange(x, y))
+            if (!tsPlayer.IsInBuildRange(x, y))
             {
                 server.Log.Debug(GetString("Bouncer / OnDisplayJarTryPlacing rejected range checks from {0}", tsPlayer.Name));
                 tsPlayer.SendTileSquareCentered(x, y, 1);
