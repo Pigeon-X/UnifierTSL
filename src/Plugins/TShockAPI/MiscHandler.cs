@@ -863,6 +863,17 @@ namespace TShockAPI
             var serverPlr = server.GetExtension<TSServerPlayer>();
             var setting = Config.GetServerSettings(server.Name);
 
+            // 代理在目标出生区加载完成后已发首次出生。原版此时已改写 SpawnX/Y，
+            // 仅还原 SSC 床坐标，禁止秒更新再发一次混沌杖传送。直连仍走原流程。
+            if (player.initialSpawn && server.Main.ServerSideCharacter &&
+                player.initialClientSpawnX == server.Main.spawnTileX && player.initialClientSpawnY == server.Main.spawnTileY &&
+                DimensionTransfer.IsWorldRefresh(player) && DimensionTransfer.Live &&
+                player.Ssc.Source == SscSource.Server && player.OwnsSscSession) {
+                player.initialSpawn = false;
+                player.TPlayer.SpawnX = player.initialServerSpawnX;
+                player.TPlayer.SpawnY = player.initialServerSpawnY;
+            }
+
             player.LoginMS = DateTime.Now.Ticks / TimeSpan.TicksPerMillisecond;
 
             if (Config.GlobalSettings.EnableGeoIP && TShock.Geo != null) {

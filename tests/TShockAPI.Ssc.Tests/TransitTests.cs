@@ -91,6 +91,7 @@ internal static class TransitTests
             DimensionTransfer.Active = config;
             DimensionTransfer.Live = config.Live;
         }
+        int stallTargetMs = 0;
         var attempt = Guid.NewGuid();
         Link from = a, to = b;
         JsonElement Request(string action)
@@ -111,7 +112,8 @@ internal static class TransitTests
                 Select(home);
                 if (city != null) source.UpdateTransit(city.World);
                 Select(live);
-                target.UpdateTransit(guest.World);
+                if (action != "ssc-commit" || Environment.TickCount64 >= end - 4000 + stallTargetMs)
+                    target.UpdateTransit(guest.World);
                 Select(sky);
                 third.UpdateTransit(visitor.World);
             }
@@ -185,6 +187,18 @@ internal static class TransitTests
             city.IsLoggedIn, "取消只清目标");
         Expect("ssc-commit", "Denied");
 
+        // 已撤销的交接号和尝试均不可复用，同一个主城连接可以立即重新申请。
+        var spent = identity;
+        identity = city!.Identity!;
+        check(identity.Session != spent.Session, "已确认撤销后源端换发交接号");
+        Expect("handoff-ssc", "Denied");
+        attempt = Guid.NewGuid();
+        Expect("handoff-ssc", "Personal");
+        Expect("ssc-abort", "Aborted");
+        check(!target.Take(b.Server, city.Name, out _), "未进图撤销不残留授权");
+        attempt = Guid.NewGuid();
+        Expect("handoff-ssc", "Denied");
+
         Prepare();
         guest.PermissionOverride = false;
         Expect("ssc-commit", "Stay");
@@ -238,7 +252,9 @@ internal static class TransitTests
         city.TPlayer.usedAmbrosia = true;
         city.TPlayer.CurrentLoadoutIndex = 1;
         var expected = city.TPlayer.Items.ToArray();
+        stallTargetMs = 1100;
         Expect("ssc-commit", "Applied");
+        stallTargetMs = 0;
         check(!city.IsLoggedIn && city.Logouts == 1 && city.TPlayer.Items.All(i => i.NetId == 0) &&
             city.Ssc.Source == SscSource.Rejected && !city.MayExportPersonal(), "交出后清空且不能二次导出");
         check(city.RestrictPersonalMaterials && guest.RestrictPersonalMaterials &&

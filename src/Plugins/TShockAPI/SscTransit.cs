@@ -108,13 +108,13 @@ internal sealed class SscTransit
     }
 
     // 只供服务端管道处理入口调用。超时的排队请求直接删除，不能稍后作用于新连接。
-    internal bool OnWorld(TSPlayer? owner, Func<bool> body, CancellationToken ct)
+    internal bool OnWorld(TSPlayer? owner, Func<bool> body, CancellationToken ct, int queueTimeoutMs = 850)
     {
         var work = new Work(owner, body, ct);
         lock (gate) {
             if (stopped || ct.IsCancellationRequested || queue.Count >= 16) return false;
             queue.Add(work);
-            long until = Environment.TickCount64 + 850;
+            long until = Environment.TickCount64 + queueTimeoutMs;
             while (!work.Done && !work.Running && !stopped && !ct.IsCancellationRequested) {
                 long left = until - Environment.TickCount64;
                 if (left <= 0) break;

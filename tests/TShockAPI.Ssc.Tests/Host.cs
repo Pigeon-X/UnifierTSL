@@ -102,6 +102,10 @@ namespace TShockAPI
         public static SscVisit? Arrival(TSPlayer player) => player.Visit;
         public static bool CurrentPersonalPolicy(TSPlayer player) => player.Policy;
         public static string CityGroup(int cityId, string name) => "superadmin";
+        public static void RenewAfterCancellation(SscVisit v) {
+            if (!v.Relinquished && v.Player?.Identity is { } id && id.Session == v.Route.Identity.Session)
+                v.Player.Identity = id with { Session = Guid.NewGuid() };
+        }
         public static bool SourceMatches(TSPlayer p, SscVisit v) => p.Policy && p.Identity == v.Route.Identity;
         public static bool TargetMatches(TSPlayer p, SscVisit v) => p.Policy && ReferenceEquals(v, p.Visit) &&
             p.TravelRevision == v.Revision && v.Route.Name == p.Name && !TShock.UserAccounts.Revoked;

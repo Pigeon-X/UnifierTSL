@@ -165,6 +165,17 @@ internal static class DimensionTransfer
         }
     }
 
+    // 旧授权仍在目标的 used 表。只有未交出角色、仍绑定原连接的源端能换号。
+    internal static void RenewAfterCancellation(SscVisit visit) {
+        if (visit.Relinquished || visit.Player is not { } player ||
+            !Connections.TryGetValue(player, out var c) || c.Proxy != visit.Caller ||
+            !ReferenceEquals(c.Socket, visit.Socket)) return;
+        lock (c) {
+            if (c.Session == visit.Route.Identity.Session && ReferenceEquals(c.LastAccount, visit.Account))
+                c.Session = Guid.NewGuid();
+        }
+    }
+
     internal static bool TargetMatches(TSPlayer player, SscVisit visit) {
         if (!ReferenceEquals(Arrival(player), visit) || !ReferenceEquals(visit.Socket, SocketOf(player.Client.Socket)) ||
             !visit.Current || player.GetCurrentServer()?.Main.ServerSideCharacter != Live ||

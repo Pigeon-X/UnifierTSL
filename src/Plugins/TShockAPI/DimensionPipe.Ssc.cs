@@ -130,6 +130,9 @@ internal sealed partial class DimensionPipe
             ReferenceEquals(config, DimensionTransfer.Active) &&
             ReferenceEquals(player, DimensionTransfer.LocalPlayer(visit.Socket)) &&
             Matches(visit.Socket, config.Port, visit.Route.Next) &&
-            DimensionTransfer.TargetMatches(player, visit) && player.ReceivePersonal(visit, frame, ct), ct);
+            DimensionTransfer.TargetMatches(player, visit) && player.ReceivePersonal(visit, frame, ct), ct,
+            // 冷服首次进图可能跨过一秒。只给尚未交出角色的目标预检留余量，
+            // 仍受管道总期限、路由期限和所属世界复核约束。
+            queueTimeoutMs: frame == null ? 1800 : 850);
     }
 }

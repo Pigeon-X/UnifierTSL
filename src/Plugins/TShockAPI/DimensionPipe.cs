@@ -231,7 +231,11 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 return Reply("Stay");
             }
             finally {
-                if (!keep) Transit.Remove(visit);
+                if (!keep) {
+                    Transit.Remove(visit);
+                    if (visit.Personal && !visit.Relinquished && visit.Peer != 0)
+                        DimensionTransfer.RenewAfterCancellation(visit);
+                }
                 visit.Exit();
             }
         }
@@ -257,6 +261,10 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
             if (command == "ssc-abort" && (visit.Move(SscPhase.Preparing, SscPhase.Closed) ||
                 visit.Move(SscPhase.Ready, SscPhase.Closed))) {
                 Transit.Remove(visit);
+                lock (pending) {
+                    if (pending.TryGetValue(route.Next, out var grant) && ReferenceEquals(grant.Visit, visit))
+                        pending.Remove(route.Next);
+                }
                 return Reply("Aborted");
             }
             if (command != "ssc-commit" || !visit.Move(SscPhase.Ready, SscPhase.Sending)) return Reply("Denied");
