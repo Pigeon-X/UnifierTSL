@@ -33,7 +33,6 @@ namespace TShockAPI.Commanding.V2
             var tsPlayer = context.Player!;
             if (TShock.SetupToken == 0) {
                 return CommandOutcome.WarningBuilder(GetString("The initial setup system is disabled. This incident has been logged."))
-                    .AddWarning(GetString("If you are locked out of all admin accounts, ask for help on https://tshock.co/"))
                     .AddLog(LogLevel.Warning, GetString(
                         "{0} attempted to use the initial setup system even though it's disabled.",
                         context.Executor.IP))
