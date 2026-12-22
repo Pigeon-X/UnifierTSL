@@ -329,6 +329,8 @@ namespace TShockAPI.Commanding.V2
     [CommandController("warp", Summary = nameof(ControllerSummary))]
     internal static class WarpCommand
     {
+        private static string ManageDenial => "你没有管理传送点的权限。";
+        private static string SendDenial => "你没有传送其他玩家的权限。";
         private static string AddSyntaxMessage(params object?[] args) => GetString("Invalid syntax. Proper syntax: {0}warp add [name].", args);
         private static string DeleteSyntaxMessage(params object?[] args) => GetString("Invalid syntax. Proper syntax: {0}warp del [name].", args);
         private static string WarpInvalidWarpMessage(params object?[] args) => GetString("Could not find a warp named {0} to remove.", args);
@@ -366,8 +368,8 @@ namespace TShockAPI.Commanding.V2
         }
 
         [CommandAction("add", Summary = nameof(AddSummary))]
+        [RequirePermissionPreBind(nameof(Permissions.managewarp), nameof(ManageDenial))]
         [RequireUserArgumentCountSyntax(1, nameof(AddSyntaxMessage))]
-        [SkipWithoutPermissionPreBind(nameof(Permissions.managewarp))]
         [TShockCommand(nameof(Permissions.warp), PlayerScope = true)]
         public static CommandOutcome Add(
             [FromAmbientContext] TSExecutionContext context,
@@ -389,8 +391,8 @@ namespace TShockAPI.Commanding.V2
         }
 
         [CommandAction("del", Summary = nameof(DeleteSummary))]
+        [RequirePermissionPreBind(nameof(Permissions.managewarp), nameof(ManageDenial))]
         [RequireUserArgumentCountSyntax(1, nameof(DeleteSyntaxMessage))]
-        [SkipWithoutPermissionPreBind(nameof(Permissions.managewarp))]
         [TShockCommand(nameof(Permissions.warp), ServerScope = true)]
         public static CommandOutcome Delete(
             [FromAmbientContext] TSExecutionContext context,
@@ -405,8 +407,8 @@ namespace TShockAPI.Commanding.V2
         }
 
         [CommandAction("hide", Summary = nameof(HideSummary))]
+        [RequirePermissionPreBind(nameof(Permissions.managewarp), nameof(ManageDenial))]
         [RequireUserArgumentCountSyntax(2, nameof(HideSyntaxMessage))]
-        [SkipWithoutPermissionPreBind(nameof(Permissions.managewarp))]
         [TShockCommand(nameof(Permissions.warp), ServerScope = true)]
         public static CommandOutcome Hide(
             [FromAmbientContext] TSExecutionContext context,
@@ -426,9 +428,9 @@ namespace TShockAPI.Commanding.V2
         }
 
         [CommandAction("send", Summary = nameof(SendSummary))]
+        [RequirePermissionPreBind(nameof(Permissions.tpothers), nameof(SendDenial))]
         [RequireUserArgumentCountSyntax(2, int.MaxValue, nameof(SendSyntaxMessage))]
         [IgnoreTrailingArguments]
-        [SkipWithoutPermissionPreBind(nameof(Permissions.tpothers))]
         [TShockCommand(nameof(Permissions.warp), ServerScope = true)]
         public static CommandOutcome Send(
             [FromAmbientContext] TSExecutionContext context,

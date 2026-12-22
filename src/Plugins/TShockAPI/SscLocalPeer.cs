@@ -28,7 +28,10 @@ internal static class SscLocalPeer
         string root = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (!Path.IsPathFullyQualified(root)) return false;
         var expected = Path.Combine(root, "AurDimension", "Program", "AurDimension.Host.exe");
-        return string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase);
+        var unified = Path.Combine(root, "流光控制台", "AurDimension", "Program", "AurDimension.Host.exe");
+        var path = process.MainModule?.FileName;
+        return string.Equals(path, expected, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(path, unified, StringComparison.OrdinalIgnoreCase);
     }
 
     internal delegate uint ReadTable(byte[]? table, ref int size, int family);

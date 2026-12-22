@@ -867,7 +867,42 @@ namespace UnifierTSL
             }
         }
 
+        // Only connection-sensitive plugins need this lease. An accept arriving during
+        // the handoff waits here before reserving a slot or invoking pre-auth hooks.
+        private static readonly SemaphoreSlim admission = new(1, 1);
+        private sealed class AdmissionLease : IDisposable {
+            private int released;
+            public void Dispose() {
+                if (Interlocked.Exchange(ref released,1)==0) admission.Release();
+            }
+        }
+        internal static bool StableForPluginChange() {
+            for(int i=0;i<globalClients.Length;i++){
+                var client=globalClients[i];
+                if(client==null)return false;
+                if(IsFreeSlot(i))continue;
+                var server=GetClientCurrentlyServer(i);
+                if(server==null || !server.IsRunning || client.Status!=RemoteClient.ConnStatus.Active ||
+                   !client.IsActive || !client.IsConnected(server))return false;
+            }
+            return true;
+        }
+        internal static IDisposable? TryPauseAdmissions() {
+            if (!admission.Wait(0)) return null;
+            var lease = new AdmissionLease();
+            try {
+                if (StableForPluginChange()) return lease;
+            } catch { lease.Dispose(); throw; }
+            lease.Dispose();
+            return null;
+        }
+
         private static void OnConnectionAccepted(ISocket client, ListenerSession session) {
+            admission.Wait();
+            try { AssignConnection(client,session); }
+            finally { admission.Release(); }
+        }
+        private static void AssignConnection(ISocket client, ListenerSession session) {
             int id = -1;
             for (int i = 0; i < Main.maxPlayers; i++) {
                 if (!IsFreeSlot(i) || !Monitor.TryEnter(globalMsgBuffers[i])) continue;

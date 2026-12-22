@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><TargetFramework>net9.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><NuGetAudit>false</NuGetAudit></PropertyGroup>
+<ItemGroup>
+  <Reference Include="$(UtslRuntimeDir)/lib/*.dll" Exclude="$(UtslRuntimeDir)/lib/UnifierTSL.dll" />
+  <Reference Include="../../src/Plugins/TShockAPI/bin/Release/net9.0/TShockAPI.dll;../../src/Plugins/TShockAPI/bin/Release/net9.0/UnifierTSL.dll" />
+</ItemGroup>
+</Project>

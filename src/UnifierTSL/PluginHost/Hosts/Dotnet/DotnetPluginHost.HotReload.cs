@@ -75,6 +75,11 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                     oldVersion: oldContainer.Version);
             }
 
+            bool guardAdmission = NeedsAdmissionLease(oldContainer.PluginAssembly.GetName().Name);
+            using var lease = guardAdmission ? UnifiedServerCoordinator.TryPauseAdmissions() : null;
+            if (guardAdmission && lease == null)
+                return Reject(HotReloadReasonCode.DependencyBlocked, "正在登录或切服，请稍后重新检查", request, matchKey);
+
             if (!CanHotReloadTopology(oldContainer, out string? blockedReason)) {
                 return Reject(
                     code: HotReloadReasonCode.DependencyBlocked,

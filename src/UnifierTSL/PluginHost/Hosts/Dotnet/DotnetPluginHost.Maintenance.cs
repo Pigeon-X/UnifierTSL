@@ -24,9 +24,12 @@ public partial class DotnetPluginHost
     private static string DisabledPath => Path.Combine(LauncherConfigStore.RootConfigRelativeDir, ".plugin-maintenance-off");
     private static string Root => Path.GetFullPath("plugins");
     private static readonly HashSet<string> RestartRequired = new(StringComparer.OrdinalIgnoreCase) {
-        "TShockAPI", "PGameAPI", "Dimensions.UnifierTSL", "EdgeStitch", "WorldSwitchRouter",
+        "TShockAPI", "PGameAPI", "EdgeStitch", "WorldSwitchRouter",
         "ManagedLauncherShutdown", "CustomPlayer", "PigeonRPG", "LazyAPI", "StatusTextManager"
     };
+
+    private static bool NeedsAdmissionLease(string? name) =>
+        string.Equals(name, "Dimensions.UnifierTSL", StringComparison.OrdinalIgnoreCase);
 
     private static PluginMaintenanceResult Failure(string message) => new(false,"error",message);
 
@@ -38,7 +41,8 @@ public partial class DotnetPluginHost
         }
         var items = loaded.Where(x=>x.Plugin is IHotReloadPlugin).Select(x=>x.Name+" "+x.Version);
         return new(true,"status",(blocked ? "需要维护" : File.Exists(DisabledPath) ? "已关闭" : "已开启")+
-            " · 声明可交接的插件 "+string.Join("、",items.DefaultIfEmpty("无")));
+            " · 声明可交接的插件 "+string.Join("、",items.DefaultIfEmpty("无"))+
+            " · 其余插件暂存后维护（登录或切服中暂缓交接）");
     }
 
     public async Task<PluginMaintenanceResult> SetMaintenanceAsync(bool enable) {
@@ -108,6 +112,8 @@ public partial class DotnetPluginHost
                 return new(true,"pending",summary+" · "+reason,id,hash,before);
             }
             if (File.Exists(DisabledPath)) return Hold("本服已关闭在线更新");
+            if (NeedsAdmissionLease(name) && !UnifiedServerCoordinator.StableForPluginChange())
+                return Hold("正在登录或切服，请稍后重新检查");
             if (RestartRequired.Contains(name) || info.IsCoreModule || info.SpecifiesDependencies || info.IsRequiredCoreModule)
                 return Hold("核心或共享依赖插件需手动维护");
             if (Directory.Exists(Path.Combine(Root,name)) || old?.Module.Dependencies.Length > 0)
@@ -173,6 +179,9 @@ public partial class DotnetPluginHost
                 if (!location.ContentEquals(path)) return Failure("待维护文件不一致");
                 return new(true,"pending","已暂存，未启用。请手动安排维护 · "+Path.GetFullPath(path));
             }
+            bool pauseForAdd = plan.Previous == null && NeedsAdmissionLease(Path.GetFileNameWithoutExtension(location.FilePath));
+            using var lease = pauseForAdd ? UnifiedServerCoordinator.TryPauseAdmissions() : null;
+            if (pauseForAdd && lease == null) return Failure("连接正在变化，请重新检查");
             string target = location.FilePath;
             string? backup = null;
             bool written = false, committed = false;
