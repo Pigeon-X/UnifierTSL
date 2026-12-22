@@ -70,9 +70,18 @@ internal static class TransitTests
         TransferConfig Config(Link local, bool live, params Link[] peers) => new(live, local.Port,
             peers.Select(p => p.Port).ToHashSet(), realm, (_, _, _) => Task.FromResult<Guid?>(generation),
             (_, _, _) => group);
-        var home = Config(a, false, b);
-        var live = Config(b, true, a, c);
+        int grantReads = 0;
+        Guid? allowed = generation;
+        var home = Config(a, false, b) with { Verify = (_, _, _) => throw new Exception("主城不查 Bot") };
+        var live = Config(b, true, a, c) with { Verify = (_, _, _) => { grantReads++; return Task.FromResult(allowed); } };
         var sky = Config(c, true, b);
+        var open = sky with { RequireBinding = false, Verify = home.Verify };
+        var free = open.Outgoing(identity);
+        check(open.Admit("合成甲", free, default).Result == free.Generation, "开放子服不查 Bot");
+        check(live.Admit("合成甲", free, default).Result == generation, "开放子服不能代替目标服绑定");
+        check(live.Admit("合成甲", identity with { Generation = Guid.NewGuid() }, default).Result == null,
+            "受限服之间不沿用已替换的绑定");
+        grantReads = 0;
         using var source = new DimensionPipe(home, (_, _) => identity,
             port => port == a.Client ? a.Server : null, personalCandidate: true);
         using var target = new DimensionPipe(live, (_, _) => identity,
@@ -125,7 +134,7 @@ internal static class TransitTests
         {
             var response = Request(action);
             string? actual = response.TryGetProperty("Mode", out var field) ? field.GetString() : null;
-            check(actual == mode && response.GetProperty("Ok").GetBoolean() == (mode is not ("Stay" or "Denied")),
+            check(actual == mode && response.GetProperty("Ok").GetBoolean() == (mode is not ("Stay" or "Denied" or "Unbound")),
                 $"{action} 应为 {mode} 实为 {actual}");
         }
         check(Request("ssc-origin").GetProperty("Ok").GetBoolean(), "主城首次标记");
@@ -162,7 +171,13 @@ internal static class TransitTests
         city.Ssc.Begin(1, city.Name, false, false, true, false);
         city.SetTemporaryGroup(TShock.Groups.Admin);
         group = "default";
+        allowed = null;
+        Expect("handoff-ssc", "Unbound");
+        check(grantReads == 1 && !target.Take(b.Server, city.Name, out _), "无绑定不发放入服凭据");
+        allowed = generation;
+        attempt = Guid.NewGuid();
         Expect("handoff-ssc", "Server");
+        check(grantReads == 2, "普通玩家仅目标服查询一次");
         check(target.Take(b.Server, city.Name, out var normal) && normal is { Visit: null }, "临时组和权限不附人物");
         group = "superadmin";
         attempt = Guid.NewGuid();
@@ -198,6 +213,17 @@ internal static class TransitTests
         check(!target.Take(b.Server, city.Name, out _), "未进图撤销不残留授权");
         attempt = Guid.NewGuid();
         Expect("handoff-ssc", "Denied");
+
+        foreach (var changed in new Guid?[] { null, Guid.NewGuid() })
+        {
+            Prepare();
+            allowed = changed;
+            Expect("ssc-commit", "Stay");
+            guest.ExpirePersonal(Environment.TickCount64);
+            check(city!.IsLoggedIn && city.TPlayer.Items[0].NetId == 1 && guest.World.Sent == 0 && !guest.IsLoggedIn,
+                "提交前解绑或重新绑定保留源角色");
+            allowed = generation;
+        }
 
         Prepare();
         guest.PermissionOverride = false;
@@ -314,6 +340,7 @@ internal static class TransitTests
         city = TShock.Players[6] = new TSPlayer { Index = 6, Socket = a.Server, State = 2 };
         city.World.ServerSideCharacter = false;
         guest.TPlayer.Items[130] = new(112, 7);
+        allowed = null; // 解绑后仍可回城，原服、目标主城均不应查询绑定。
         Expect("handoff-ssc", "Personal");
         check(source.Take(a.Server, city.Name, out var back) && back?.Visit != null, "回城须新凭据");
         Select(home);

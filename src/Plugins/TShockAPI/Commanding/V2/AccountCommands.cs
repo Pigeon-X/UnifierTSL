@@ -290,7 +290,8 @@ namespace TShockAPI.Commanding.V2
             [FromAmbientContext] TSExecutionContext context,
             string oldPassword,
             string newPassword) {
-            if (DimensionTransfer.Live) return CommandOutcome.Error("Transfer required.");
+            if (DimensionTransfer.Enabled)
+                return CommandOutcome.Error("请使用绑定的 QQ 私聊机器人修改密码。");
             var tsPlayer = context.Player!;
             var account = tsPlayer.Account;
             if (!tsPlayer.IsLoggedIn || account is null) {

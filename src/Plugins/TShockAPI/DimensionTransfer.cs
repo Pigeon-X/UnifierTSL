@@ -160,7 +160,7 @@ internal static class DimensionTransfer
         var id = visit.Route.Identity;
         lock (c) {
             if (!ReferenceEquals(player.Account, c.LastAccount) || c.Session != id.Session) return false;
-            return Live ? c.Grant?.Identity.CityId == id.CityId && c.Grant.Identity.Generation == id.Generation &&
+            return Live ? c.Grant?.Identity.CityId == id.CityId && Active?.Outgoing(c.Grant.Identity with { Session = c.Session }).Generation == id.Generation &&
                 ReferenceEquals(c.Authorized, player.Account) : player.Account?.ID == id.CityId;
         }
     }

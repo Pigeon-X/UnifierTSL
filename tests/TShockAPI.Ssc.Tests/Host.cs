@@ -106,7 +106,7 @@ namespace TShockAPI
             if (!v.Relinquished && v.Player?.Identity is { } id && id.Session == v.Route.Identity.Session)
                 v.Player.Identity = id with { Session = Guid.NewGuid() };
         }
-        public static bool SourceMatches(TSPlayer p, SscVisit v) => p.Policy && p.Identity == v.Route.Identity;
+        public static bool SourceMatches(TSPlayer p, SscVisit v) => p.Policy && p.Identity != null && Active!.Outgoing(p.Identity) == v.Route.Identity;
         public static bool TargetMatches(TSPlayer p, SscVisit v) => p.Policy && ReferenceEquals(v, p.Visit) &&
             p.TravelRevision == v.Revision && v.Route.Name == p.Name && !TShock.UserAccounts.Revoked;
         public static void Complete(TSPlayer player) => player.Completed++;

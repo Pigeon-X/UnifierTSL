@@ -14,7 +14,23 @@ using System.Threading.Tasks;
 namespace TShockAPI;
 
 internal sealed record TransferConfig(bool Live, int Port, IReadOnlySet<int> PeerPorts, Guid Realm,
-    Func<string, int, CancellationToken, Task<Guid?>> Verify, Func<Guid, int, string, string> ResolveGroup);
+    Func<string, int, CancellationToken, Task<Guid?>> Verify, Func<Guid, int, string, string> ResolveGroup)
+{
+    public bool RequireBinding { get; init; } = Live;
+
+    // Only the destination decides admission. A free source passes the connection
+    // nonce in place of a grant. It can never authorize entry to a restricted world.
+    internal TransferIdentity Outgoing(TransferIdentity id) =>
+        RequireBinding ? id : id with { Generation = id.Session };
+
+    internal async Task<Guid?> Admit(string name, TransferIdentity id, CancellationToken ct)
+    {
+        if (!RequireBinding) return id.Generation;
+        var proof = await Verify(name, id.CityId, ct).ConfigureAwait(false);
+        if (proof == null || proof == Guid.Empty || ct.IsCancellationRequested) return null;
+        return id.Generation == id.Session || id.Generation == proof ? proof : null;
+    }
+}
 
 /// <summary>Only the account provider decides admission and group policy. TShock owns the socket and SSC.</summary>
 public static class AccountService
@@ -31,8 +47,14 @@ public static class AccountService
 
     public static IDisposable Register(bool survival, int port, int peerPort, Guid realm,
         Func<string, int, CancellationToken, Task<Guid?>> verify, Func<Guid, int, string, string> resolveGroup,
-        int[] additionalPeers)
+        int[] additionalPeers) =>
+        Register(survival, port, peerPort, realm, verify, resolveGroup, additionalPeers, survival);
+
+    public static IDisposable Register(bool survival, int port, int peerPort, Guid realm,
+        Func<string, int, CancellationToken, Task<Guid?>> verify, Func<Guid, int, string, string> resolveGroup,
+        int[] additionalPeers, bool requireBinding)
     {
+        if (!survival && requireBinding) throw new ArgumentException("主城不检查 QQ 绑定");
         ArgumentNullException.ThrowIfNull(additionalPeers);
         var peers = additionalPeers.Append(peerPort).ToHashSet();
         if (port is < 1 or > 65535 || realm == Guid.Empty || peers.Count != additionalPeers.Length + 1 ||
@@ -40,7 +62,7 @@ public static class AccountService
             throw new ArgumentException("账号服务配置无效");
         ArgumentNullException.ThrowIfNull(verify);
         ArgumentNullException.ThrowIfNull(resolveGroup);
-        return DimensionTransfer.Install(new(survival, port, peers, realm, verify, resolveGroup));
+        return DimensionTransfer.Install(new(survival, port, peers, realm, verify, resolveGroup) { RequireBinding = requireBinding });
     }
 }
 internal sealed record TransferIdentity(int CityId, Guid Realm, Guid Generation, Guid Session);
@@ -169,11 +191,9 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
             if (action == "handoff-ssc") {
                 if (visit != null || !SscLocalPeer.Owns(proxy, next, peerPort) || lookup(name, port) is not { } session) return Reply("Denied");
                 long deadline = Environment.TickCount64 + 10000;
-                var generation = await config.Verify(name, session.CityId, ct).ConfigureAwait(false);
-                if (generation == null || config.Live && generation != session.Generation ||
-                    lookup(name, port) != session || session.Realm != config.Realm) return Reply("Denied");
+                if (session.Realm != config.Realm || lookup(name, port) != session) return Reply("Denied");
                 var route = new SscRoute(attempt, name, config.Port, port, peerPort, next,
-                    session with { Generation = generation.Value }, deadline);
+                    config.Outgoing(session), deadline);
                 visit = new(route, outgoing, proxy);
                 if (!visit.Enter() || !Transit.Add(visit)) return Reply("Denied");
             }
@@ -187,8 +207,7 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 if (action != "handoff-ssc" && !SscLocalPeer.Owns(proxy, next, peerPort))
                     return Reply(action == "ssc-commit" && !visit.Relinquished ? "Stay" : "Denied");
                 if (action == "handoff-ssc" && !SelectSource(visit, ct)) return Reply("Denied");
-                if (action == "ssc-commit" && (!visit.Move(SscPhase.Ready, SscPhase.Sending) ||
-                    await config.Verify(name, key.Identity.CityId, ct).ConfigureAwait(false) != key.Identity.Generation))
+                if (action == "ssc-commit" && !visit.Move(SscPhase.Ready, SscPhase.Sending))
                     return Reply("Stay");
                 using var peer = new NamedPipeClientStream(".", $"PigeonUTSL-Transfer-v1-{peerPort}",
                     PipeDirection.InOut, Options, TokenImpersonationLevel.Identification);
@@ -201,6 +220,7 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 string? mode = Mode(await Read(peer, ct).ConfigureAwait(false));
                 if (action == "handoff-ssc") {
                     if (lookup(name, port)?.Session != key.Identity.Session) return Reply("Denied");
+                    if (mode == "Unbound") return Reply("Unbound");
                     if (mode == "Server" && !visit.Personal) return Reply("Server");
                     if (!visit.Personal || mode != "Personal" || !CheckSource(visit, false, null, ct)) return Reply("Denied");
                     keep = true;
@@ -247,9 +267,9 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 !SscLocalPeer.Owns(proxy, port, config.Port) || AcceptedSocket(port, ct) is not { } incoming)
                 return Reply("Denied");
             if (command == "handoff-ssc") {
-                if (await config.Verify(name, route.Identity.CityId, ct).ConfigureAwait(false) != route.Identity.Generation)
-                    return Reply("Denied");
-                return Reply(PrepareTarget(route, incoming, pid, proxy, request.GetProperty("Personal").GetBoolean(), ct));
+                var grant = await config.Admit(name, route.Identity, ct).ConfigureAwait(false);
+                if (grant == null) return Reply("Unbound");
+                return Reply(PrepareTarget(route, incoming, pid, proxy, request.GetProperty("Personal").GetBoolean(), grant.Value, ct));
             }
             var visit = Transit.Find(route.Attempt, pid);
             if (visit == null || visit.Route != route || !visit.Personal || !request.GetProperty("Personal").GetBoolean() ||
@@ -270,7 +290,7 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
             if (command != "ssc-commit" || !visit.Move(SscPhase.Ready, SscPhase.Sending)) return Reply("Denied");
             byte[] image = new byte[SscImage.Size];
             try {
-                if (await config.Verify(name, route.Identity.CityId, ct).ConfigureAwait(false) != route.Identity.Generation ||
+                if (await config.Admit(name, route.Identity, ct).ConfigureAwait(false) != visit.BindingGeneration ||
                     !CheckTarget(visit, null, ct)) return Reply("Denied");
                 await Write(client, Reply("Pull"), ct).ConfigureAwait(false);
                 await client.ReadExactlyAsync(image.AsMemory(), ct).ConfigureAwait(false);
@@ -293,11 +313,8 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                     DimensionTransfer.LocalPlayer(connected) is not { } owner ||
                     !Transit.OnWorld(owner, () => owner.IsLoggedIn && owner.Account?.Group != "superadmin" &&
                         !owner.UsesPersonalCharacter && !owner.HasCompleteCityUplink, ct))) return denied;
-                Guid? generation = config.Live ? current.Generation : await config.Verify(name, current.CityId, ct).ConfigureAwait(false);
-                if (generation == null)
-                    return new { Ok = false, Message = "尚未加入白名单。请在白名单群发送 /绑定 玩家名。" };
                 if (lookup(name, port) != current) return denied;
-                bool ready = await PreparePeer(name, target, peerPort, current with { Generation = generation.Value }, ct)
+                bool ready = await PreparePeer(name, target, peerPort, config.Outgoing(current), ct)
                     .ConfigureAwait(false);
                 if (!ready && personalCandidate)
                     return new { Ok = false, Message = "目标服未确认本次交接，已取消传送。请重新选角后进入。" };
@@ -316,8 +333,9 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                     for (int attempt = 0; ; attempt++) {
                         if (socket == null && (socket = findSocket(port)) != null) {
                             if (!Matches(socket, config.Port, port)) return new { Ok = false };
-                            if (config.Live && await config.Verify(name, identity.CityId, ct).ConfigureAwait(false) != identity.Generation)
-                                return new { Ok = false };
+                            var grant = await config.Admit(name, identity, ct).ConfigureAwait(false);
+                            if (grant == null) return new { Ok = false };
+                            identity = identity with { Generation = grant.Value };
                             check = admissions?.Submit(identity, name, ct);
                         }
                         if (socket != null && (check == null || check.State != SscAdmission.Result.Waiting))

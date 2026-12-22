@@ -12,7 +12,8 @@ internal sealed partial class DimensionPipe
 
     private static string? Mode(byte[] data) {
         var reply = Parse(data, "Ok", "Mode");
-        return reply.GetProperty("Ok").GetBoolean() ? reply.GetProperty("Mode").GetString() : null;
+        var mode = reply.GetProperty("Mode").GetString();
+        return reply.GetProperty("Ok").GetBoolean() || mode == "Unbound" ? mode : null;
     }
 
     private static object Header(string command, SscRoute route, uint proxy, bool personal) => new {
@@ -45,9 +46,9 @@ internal sealed partial class DimensionPipe
         }
     }
 
-    private string PrepareTarget(SscRoute route, Socket socket, uint peer, uint proxy, bool personal, CancellationToken ct)
+    private string PrepareTarget(SscRoute route, Socket socket, uint peer, uint proxy, bool personal, Guid bindingGeneration, CancellationToken ct)
     {
-        var visit = new SscVisit(route, socket, peer) { Peer = proxy };
+        var visit = new SscVisit(route, socket, peer) { Peer = proxy, BindingGeneration = bindingGeneration };
         if (Transit == null || !Transit.Add(visit)) return "Denied";
         bool issued = false;
         try {
@@ -70,7 +71,7 @@ internal sealed partial class DimensionPipe
                 if (used.Count >= 1024 || pending.ContainsKey(route.Next) || used.ContainsKey(route.Identity.Session))
                     return "Denied";
                 long start = time.GetTimestamp();
-                pending.Add(route.Next, new(route.Name, socket, route.Next, route.Identity, start, visit.Personal ? visit : null));
+                pending.Add(route.Next, new(route.Name, socket, route.Next, route.Identity with { Generation = bindingGeneration }, start, visit.Personal ? visit : null));
                 used.Add(route.Identity.Session, start);
                 issued = true;
                 return visit.Personal ? "Personal" : "Server";

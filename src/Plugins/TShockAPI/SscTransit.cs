@@ -23,6 +23,7 @@ internal sealed class SscVisit(SscRoute route, Socket socket, uint caller)
     internal TSPlayer? Player;
     internal object? Account;
     internal long Revision;
+    internal Guid BindingGeneration;
     internal bool Personal;
     internal volatile bool Relinquished;
     private int busy;
