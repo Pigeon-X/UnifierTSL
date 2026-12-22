@@ -16,8 +16,8 @@ internal sealed partial class DimensionPipe
         return reply.GetProperty("Ok").GetBoolean() || mode == "Unbound" ? mode : null;
     }
 
-    private static object Header(string command, SscRoute route, uint proxy, bool personal) => new {
-        Action = "ssc-peer", Command = command, route.Name, route.Attempt, ClientPort = route.Next,
+    private object Header(string command, SscRoute route, uint proxy, bool personal) => new {
+        Action = config.Unified ? "ssc-peer-session" : "ssc-peer", Command = command, route.Name, route.Attempt, ClientPort = route.Next,
         PeerPort = route.Source, SourcePort = route.Client, Proxy = proxy, Personal = personal, route.Deadline,
         route.Identity.CityId, route.Identity.Realm, route.Identity.Generation, route.Identity.Session
     };

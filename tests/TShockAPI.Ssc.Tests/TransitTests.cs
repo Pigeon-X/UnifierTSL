@@ -82,6 +82,10 @@ internal static class TransitTests
         check(live.Admit("合成甲", identity with { Generation = Guid.NewGuid() }, default).Result == null,
             "受限服之间不沿用已替换的绑定");
         grantReads = 0;
+        home = home with { Unified = true };
+        live = live with { Unified = true, Verify = home.Verify };
+        sky = sky with { Unified = true, Verify = home.Verify };
+        bool mismatch = false, malformed = false;
         using var source = new DimensionPipe(home, (_, _) => identity,
             port => port == a.Client ? a.Server : null, personalCandidate: true);
         using var target = new DimensionPipe(live, (_, _) => identity,
@@ -114,21 +118,40 @@ internal static class TransitTests
             pipe.Write(JsonSerializer.SerializeToUtf8Bytes(request));
             pipe.WriteByte(10);
             long end = Environment.TickCount64 + 4000;
-            while (true) {
-                if (!PeekNamedPipe(pipe.SafePipeHandle, IntPtr.Zero, 0, IntPtr.Zero, out int bytes, IntPtr.Zero) ||
-                    Environment.TickCount64 > end) throw new InvalidOperationException(action + " 本机管道未响应");
-                if (bytes > 0) break;
-                Select(home);
-                if (city != null) source.UpdateTransit(city.World);
-                Select(live);
-                if (action != "ssc-commit" || Environment.TickCount64 >= end - 4000 + stallTargetMs)
-                    target.UpdateTransit(guest.World);
-                Select(sky);
-                third.UpdateTransit(visitor.World);
-            }
+            bool answered = false;
             using var reader = new StreamReader(pipe);
-            using var result = JsonDocument.Parse(reader.ReadLine()!);
-            return result.RootElement.Clone();
+            while (true) {
+                while (true) {
+                    if (!PeekNamedPipe(pipe.SafePipeHandle, IntPtr.Zero, 0, IntPtr.Zero, out int bytes, IntPtr.Zero) ||
+                        Environment.TickCount64 > end) throw new InvalidOperationException(action + " 本机管道未响应");
+                    if (bytes > 0) break;
+                    Select(home);
+                    if (city != null) source.UpdateTransit(city.World);
+                    Select(live);
+                    if (action != "ssc-commit" || Environment.TickCount64 >= end - 4000 + stallTargetMs)
+                        target.UpdateTransit(guest.World);
+                    Select(sky);
+                    third.UpdateTransit(visitor.World);
+                }
+                using var result = JsonDocument.Parse(reader.ReadLine()!);
+                var json = result.RootElement;
+                if (json.TryGetProperty("Challenge", out var challenge)) {
+                    check(!answered && challenge.GetGuid() == attempt && json.GetProperty("Source").GetInt32() == from.Port &&
+                        json.GetProperty("Client").GetInt32() == from.Client && json.GetProperty("Target").GetInt32() == to.Port &&
+                        json.GetProperty("Next").GetInt32() == to.Client && json.GetProperty("Realm").GetGuid() == realm &&
+                        json.GetProperty("CityId").GetInt32() == 1 && json.GetProperty("Commit").GetBoolean() == (action == "ssc-commit"),
+                        "统一会话绑定来源、目标、账号、阶段和尝试号");
+                    answered = true;
+                    if (to != a) grantReads++;
+                    Guid? value = to == a ? generation : allowed;
+                    if (malformed) pipe.Write("{}"u8);
+                    else pipe.Write(JsonSerializer.SerializeToUtf8Bytes(new { Attempt = mismatch ? Guid.NewGuid() : attempt,
+                        Grant = value ?? Guid.Empty, Commit = action == "ssc-commit", Unbound = value == null }));
+                    pipe.WriteByte(10);
+                    continue;
+                }
+                return json.Clone();
+            }
         }
         void Expect(string action, string mode)
         {
@@ -177,8 +200,12 @@ internal static class TransitTests
         allowed = generation;
         attempt = Guid.NewGuid();
         Expect("handoff-ssc", "Server");
-        check(grantReads == 2, "普通玩家仅目标服查询一次");
+        check(grantReads == 2, "普通玩家仅向维度请求一次授权");
         check(target.Take(b.Server, city.Name, out var normal) && normal is { Visit: null }, "临时组和权限不附人物");
+        mismatch = true;
+        attempt = Guid.NewGuid();
+        Expect("handoff-ssc", "Denied");
+        mismatch = false;
         group = "superadmin";
         attempt = Guid.NewGuid();
         identity = identity with { Session = Guid.NewGuid() };
@@ -213,6 +240,13 @@ internal static class TransitTests
         check(!target.Take(b.Server, city.Name, out _), "未进图撤销不残留授权");
         attempt = Guid.NewGuid();
         Expect("handoff-ssc", "Denied");
+
+        Prepare();
+        malformed = true;
+        Expect("ssc-commit", "Stay");
+        malformed = false;
+        guest.ExpirePersonal(Environment.TickCount64);
+        check(city!.IsLoggedIn && !guest.IsLoggedIn && guest.World.Sent == 0, "不完整会话回执取消预留，源服保留角色");
 
         foreach (var changed in new Guid?[] { null, Guid.NewGuid() })
         {

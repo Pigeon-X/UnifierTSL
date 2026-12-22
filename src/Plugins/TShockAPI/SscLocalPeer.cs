@@ -20,6 +20,17 @@ internal static class SscLocalPeer
     internal static uint Server(NamedPipeClientStream pipe) =>
         GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint id) ? id : 0;
 
+    internal static bool TrustedRelay(uint pid)
+    {
+        if (pid == 0) return false;
+        if (pid == Environment.ProcessId) return true; // In-process integration host.
+        using var process = System.Diagnostics.Process.GetProcessById(checked((int)pid));
+        string root = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (!Path.IsPathFullyQualified(root)) return false;
+        var expected = Path.Combine(root, "AurDimension", "Program", "AurDimension.Host.exe");
+        return string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal delegate uint ReadTable(byte[]? table, ref int size, int family);
 
     private static uint ReadOwnerTable(byte[]? table, ref int size, int family) =>

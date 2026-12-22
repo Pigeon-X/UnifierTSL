@@ -16,6 +16,7 @@ namespace TShockAPI;
 internal sealed record TransferConfig(bool Live, int Port, IReadOnlySet<int> PeerPorts, Guid Realm,
     Func<string, int, CancellationToken, Task<Guid?>> Verify, Func<Guid, int, string, string> ResolveGroup)
 {
+    internal bool Unified { get; init; }
     public bool RequireBinding { get; init; } = Live;
 
     // Only the destination decides admission. A free source passes the connection
@@ -52,8 +53,20 @@ public static class AccountService
 
     public static IDisposable Register(bool survival, int port, int peerPort, Guid realm,
         Func<string, int, CancellationToken, Task<Guid?>> verify, Func<Guid, int, string, string> resolveGroup,
-        int[] additionalPeers, bool requireBinding)
+        int[] additionalPeers, bool requireBinding) =>
+        RegisterCore(survival, port, peerPort, realm, verify, resolveGroup, additionalPeers, requireBinding, false);
+
+    public static IDisposable RegisterUnified(bool survival, int port, int peerPort, Guid realm,
+        Func<Guid, int, string, string> resolveGroup, int[] additionalPeers) =>
+        RegisterCore(survival, port, peerPort, realm, (_, _, _) => throw new InvalidOperationException(),
+            resolveGroup, additionalPeers, survival, true);
+
+    private static IDisposable RegisterCore(bool survival, int port, int peerPort, Guid realm,
+        Func<string, int, CancellationToken, Task<Guid?>> verify, Func<Guid, int, string, string> resolveGroup,
+        int[] additionalPeers, bool requireBinding, bool unified)
     {
+        if (unified && !DimensionTransfer.PersonalCandidate)
+            throw new InvalidOperationException("统一会话需要启用本机 SSC 交接");
         if (!survival && requireBinding) throw new ArgumentException("主城不检查 QQ 绑定");
         ArgumentNullException.ThrowIfNull(additionalPeers);
         var peers = additionalPeers.Append(peerPort).ToHashSet();
@@ -62,7 +75,7 @@ public static class AccountService
             throw new ArgumentException("账号服务配置无效");
         ArgumentNullException.ThrowIfNull(verify);
         ArgumentNullException.ThrowIfNull(resolveGroup);
-        return DimensionTransfer.Install(new(survival, port, peers, realm, verify, resolveGroup) { RequireBinding = requireBinding });
+        return DimensionTransfer.Install(new(survival, port, peers, realm, verify, resolveGroup) { RequireBinding = requireBinding, Unified = unified });
     }
 }
 internal sealed record TransferIdentity(int CityId, Guid Realm, Guid Generation, Guid Session);
@@ -162,6 +175,23 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
         return Parse(await Read(peer, ct).ConfigureAwait(false), "Ok").GetProperty("Ok").GetBoolean();
     }
 
+    // Only on the already PID/socket-checked relay pipe. Tokens never enter game packets.
+    private static async Task<string?> AuthorizeRoute(NamedPipeServerStream relay, SscVisit visit, bool commit, CancellationToken ct)
+    {
+        var r = visit.Route;
+        if (!r.Current) return "Denied";
+        await Write(relay, new { Challenge = r.Attempt, r.Source, r.Client, r.Target, r.Next, r.Name,
+            r.Identity.Realm, r.Identity.CityId, Commit = commit }, ct).ConfigureAwait(false);
+        var answer = Parse(await Read(relay, ct).ConfigureAwait(false), "Attempt", "Grant", "Commit", "Unbound");
+        if (!r.Current || answer.GetProperty("Attempt").GetGuid() != r.Attempt ||
+            answer.GetProperty("Commit").GetBoolean() != commit) return "Denied";
+        var value = answer.GetProperty("Grant").GetGuid();
+        if (answer.GetProperty("Unbound").GetBoolean()) return value == Guid.Empty ? "Unbound" : "Denied";
+        if (value == Guid.Empty || commit && value != visit.BindingGeneration) return "Denied";
+        visit.BindingGeneration = value;
+        return null;
+    }
+
     private async Task<object> Process(byte[] data, CancellationToken ct, NamedPipeServerStream client) {
         var request = Parse(data);
         var action = request.GetProperty("Action").GetString();
@@ -169,7 +199,7 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
             Parse(data, "Action", "ClientPort");
             int origin = request.GetProperty("ClientPort").GetInt32();
             uint proxy = SscLocalPeer.Client(client);
-            return new { Ok = SscLocalPeer.Owns(proxy, origin, config.Port) &&
+            return new { Ok = (!config.Unified || SscLocalPeer.TrustedRelay(proxy)) && SscLocalPeer.Owns(proxy, origin, config.Port) &&
                 AcceptedSocket(origin, ct) is { } fresh && DimensionTransfer.LocalPlayer(fresh) == null &&
                 Transit.Origin(fresh, proxy) };
         }
@@ -184,6 +214,7 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
             var attempt = request.GetProperty("Attempt").GetGuid();
             int next = request.GetProperty("TargetPort").GetInt32();
             uint proxy = SscLocalPeer.Client(client);
+            if (config.Unified && !SscLocalPeer.TrustedRelay(proxy)) return Reply("Denied");
             if (attempt == Guid.Empty || !SscLocalPeer.Owns(proxy, port, config.Port) ||
                 findSocket(port) is not { } outgoing)
                 return Reply("Denied");
@@ -209,6 +240,22 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 if (action == "handoff-ssc" && !SelectSource(visit, ct)) return Reply("Denied");
                 if (action == "ssc-commit" && !visit.Move(SscPhase.Ready, SscPhase.Sending))
                     return Reply("Stay");
+                bool cancelCommit = false;
+                if (config.Unified && action is "handoff-ssc" or "ssc-commit") {
+                    string? reject;
+                    try { reject = await AuthorizeRoute(client, visit, action == "ssc-commit", ct).ConfigureAwait(false); }
+                    catch (Exception) when (action == "ssc-commit" && !ct.IsCancellationRequested) {
+                        reject = "Denied"; // discard the target reservation before letting the source continue
+                    }
+                    if (reject != null) {
+                        if (action != "ssc-commit") return Reply(reject);
+                        cancelCommit = true;
+                    }
+                    if (lookup(name, port)?.Session != key.Identity.Session || !visit.Current) {
+                        if (action != "ssc-commit") return Reply("Denied");
+                        cancelCommit = true;
+                    }
+                }
                 using var peer = new NamedPipeClientStream(".", $"PigeonUTSL-Transfer-v1-{peerPort}",
                     PipeDirection.InOut, Options, TokenImpersonationLevel.Identification);
                 await peer.ConnectAsync(650, ct).ConfigureAwait(false);
@@ -216,8 +263,10 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 if (!SscLocalPeer.Owns(pid, peerPort, next) || visit.Peer != 0 && visit.Peer != pid)
                     return Reply(action == "ssc-commit" ? "Stay" : "Denied");
                 visit.Peer = pid;
-                await Write(peer, Header(action, key, proxy, visit.Personal), ct).ConfigureAwait(false);
+                var signedRoute = !config.Unified ? key : key with { Identity = key.Identity with { Generation = visit.BindingGeneration } };
+                await Write(peer, Header(cancelCommit ? "ssc-abort" : action, signedRoute, proxy, visit.Personal), ct).ConfigureAwait(false);
                 string? mode = Mode(await Read(peer, ct).ConfigureAwait(false));
+                if (cancelCommit) return Reply("Stay");
                 if (action == "handoff-ssc") {
                     if (lookup(name, port)?.Session != key.Identity.Session) return Reply("Denied");
                     if (mode == "Unbound") return Reply("Unbound");
@@ -259,15 +308,16 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 visit.Exit();
             }
         }
-        if (Transit != null && action == "ssc-peer") {
+        if (Transit != null && action == (config.Unified ? "ssc-peer-session" : "ssc-peer")) {
             var route = DecodeHeader(data, request, name, port, peerPort, out string command, out uint proxy);
             uint pid = SscLocalPeer.Client(client);
+            if (config.Unified && !SscLocalPeer.TrustedRelay(proxy)) return Reply("Denied");
             if (!route.Current || route.Target != config.Port || route.Identity.Realm != config.Realm ||
                 !SscLocalPeer.Owns(pid, peerPort, route.Client) || !SscLocalPeer.Owns(proxy, route.Client, peerPort) ||
                 !SscLocalPeer.Owns(proxy, port, config.Port) || AcceptedSocket(port, ct) is not { } incoming)
                 return Reply("Denied");
             if (command == "handoff-ssc") {
-                var grant = await config.Admit(name, route.Identity, ct).ConfigureAwait(false);
+                Guid? grant = config.Unified ? route.Identity.Generation : await config.Admit(name, route.Identity, ct).ConfigureAwait(false);
                 if (grant == null) return Reply("Unbound");
                 return Reply(PrepareTarget(route, incoming, pid, proxy, request.GetProperty("Personal").GetBoolean(), grant.Value, ct));
             }
@@ -290,7 +340,7 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
             if (command != "ssc-commit" || !visit.Move(SscPhase.Ready, SscPhase.Sending)) return Reply("Denied");
             byte[] image = new byte[SscImage.Size];
             try {
-                if (await config.Admit(name, route.Identity, ct).ConfigureAwait(false) != visit.BindingGeneration ||
+                if ((config.Unified ? route.Identity.Generation : await config.Admit(name, route.Identity, ct).ConfigureAwait(false)) != visit.BindingGeneration ||
                     !CheckTarget(visit, null, ct)) return Reply("Denied");
                 await Write(client, Reply("Pull"), ct).ConfigureAwait(false);
                 await client.ReadExactlyAsync(image.AsMemory(), ct).ConfigureAwait(false);
@@ -301,6 +351,7 @@ internal sealed partial class DimensionPipe(TransferConfig config, Func<string, 
                 Transit.Remove(visit);
             }
         }
+        if (config.Unified) return new { Ok = false, Message = "需要统一会话交接，请重新登录。" };
         switch (action) {
             case "handoff":
                 Parse(data, "Action", "Name", "ClientPort", "PeerPort", "TargetPort");
