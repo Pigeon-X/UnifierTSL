@@ -49,6 +49,8 @@ internal static class ManagedWorldConsole
                 if (line is null) continue;
                 var request = JsonSerializer.Deserialize<Request>(line, json);
                 if (request is null) continue;
+                if (request.Action.StartsWith("plugin-", StringComparison.Ordinal))
+                    timeout.CancelAfter(TimeSpan.FromSeconds(60));
                 object reply = await HandleAsync(request, timeout.Token);
                 await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), timeout.Token);
             }
@@ -62,6 +64,11 @@ internal static class ManagedWorldConsole
     }
 
     private static async Task<object> HandleAsync(Request request, CancellationToken token) {
+        if (request.Action.StartsWith("plugin-", StringComparison.Ordinal)) {
+            if (request.Cursor != Environment.ProcessId)
+                return new { Ok=false, Status="error", Message="实例已变化，请重新检查" };
+            return await PluginConsole.ExecuteAsync(request.Action,request.Value);
+        }
         var servers = UnifiedServerCoordinator.Servers;
         var matches = servers.Where(s => s.Name == request.World).ToArray();
         var server = matches.Length == 1 ? matches[0] : null;

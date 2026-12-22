@@ -24,7 +24,19 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
             PluginLoader = dotnetPluginLoader;
         }
 
+        // Drain an active handoff before the shutdown snapshot. Do not hold the
+        // maintenance gate while invoking plugin shutdown or dispose callbacks.
+        private async Task StopMaintenanceAsync(CancellationToken token) {
+            await MaintenanceGate.WaitAsync(token);
+            try {
+                stopping = true;
+                approved = null;
+            }
+            finally { MaintenanceGate.Release(); }
+        }
+
         public async Task ShutdownAsync(CancellationToken cancellationToken = default) {
+            await StopMaintenanceAsync(cancellationToken);
             ImmutableArray<IPluginContainer> plugins = SortPlugins();
 
             for (int i = plugins.Length - 1; i >= 0; i--) {
@@ -56,6 +68,7 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
         }
 
         public async Task UnloadPluginsAsync(CancellationToken cancellationToken = default) {
+            await StopMaintenanceAsync(cancellationToken);
             ImmutableArray<IPluginContainer> plugins = SortPlugins();
 
             for (int i = plugins.Length - 1; i >= 0; i--) {

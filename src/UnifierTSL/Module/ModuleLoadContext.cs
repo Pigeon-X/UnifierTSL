@@ -10,6 +10,8 @@ namespace UnifierTSL.Module
 {
     public class ModuleLoadContext : AssemblyLoadContext
     {
+        // A candidate must resolve existing plugins without being visible to them before commit.
+        internal LoadedModule? StagedModule { get; set; }
         private bool _disposed;
         private static readonly HashSet<string> frameworkAssemblyNames = CreateFrameworkAssemblyNames();
         private readonly AssemblyDependencyResolver UTSLResolver;

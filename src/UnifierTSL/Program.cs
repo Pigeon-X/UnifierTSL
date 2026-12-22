@@ -76,6 +76,7 @@ Current Process ID: {Environment.ProcessId}"));
                          : GetParticularString("{0} is server password", $"Server is running with password: '{UnifiedServerCoordinator.ServerPassword}'")));
 
             UnifierApi.EventHub.Coordinator.Started.Invoke(default);
+            PluginConsole.Ready = true;
             UnifierApi.EventHub.Chat.KeepReadingInput();
         }
     }

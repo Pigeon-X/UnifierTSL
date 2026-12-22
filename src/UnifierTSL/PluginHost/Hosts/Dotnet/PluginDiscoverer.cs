@@ -60,6 +60,10 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
             MetadataReader? reader = MetadataBlobHelpers.GetPEReader(stream)?.GetMetadataReader();
             if (reader is null)
                 return [];
+            return ExtractPluginInfos(module, reader);
+        }
+
+        internal static List<DotnetPluginInfo> ExtractPluginInfos(ModulePreloadInfo module, MetadataReader reader) {
             List<DotnetPluginInfo> pluginInfos = [];
             foreach (TypeDefinitionHandle typeHandle in reader.TypeDefinitions) {
                 TypeDefinition typeDef = reader.GetTypeDefinition(typeHandle);

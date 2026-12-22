@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using UnifierTSL.Module;
 using System.Collections.Immutable;
 using UnifierTSL.PluginHost.Configs;
 using UnifierTSL.Plugins;
@@ -8,7 +8,7 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
 {
     public partial class DotnetPluginHost
     {
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> HotReloadLocks = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly SemaphoreSlim MaintenanceGate = new(1, 1);
 
         public async Task<PluginHotReloadResult> TryHotReloadAsync(PluginHotReloadRequest request, CancellationToken cancellationToken = default) {
             if (request is null) {
@@ -33,10 +33,16 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                     entryPoint: request.EntryPoint);
             }
 
-            SemaphoreSlim gate = HotReloadLocks.GetOrAdd(resolvedMatchKey, static _ => new SemaphoreSlim(1, 1));
+            var gate = MaintenanceGate;
             await gate.WaitAsync(cancellationToken);
             try {
-                return await TryHotReloadInternalAsync(request, resolvedMatchKey, cancellationToken);
+                if (Managed || stopping || blocked || File.Exists(DisabledPath))
+                    return Reject(HotReloadReasonCode.DependencyBlocked,
+                        "当前宿主不允许直接从运行目录重载。托管实例请使用管理器。", request, resolvedMatchKey);
+                approved = null;
+                var result = await TryHotReloadInternalAsync(request, resolvedMatchKey, cancellationToken);
+                if (result.ReasonCode == HotReloadReasonCode.RollbackFailed) blocked = true;
+                return result;
             }
             finally {
                 gate.Release();
@@ -46,7 +52,8 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
         private async Task<PluginHotReloadResult> TryHotReloadInternalAsync(
             PluginHotReloadRequest request,
             string matchKey,
-            CancellationToken cancellationToken) {
+            CancellationToken cancellationToken,
+            DotnetPluginInfo? staged = null, byte[]? image = null, Action? persist = null) {
             PluginContainer? oldContainer = Plugins
                 .FirstOrDefault(p => p.LoadStatus is PluginLoadStatus.Loaded
                     && string.Equals(GetMatchKey(p), matchKey, StringComparison.OrdinalIgnoreCase));
@@ -62,7 +69,7 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
             if (oldContainer.Plugin is not IHotReloadPlugin oldHotReload) {
                 return Reject(
                     code: HotReloadReasonCode.NotOptedIn,
-                    message: GetParticularString("{0} is plugin name", $"Plugin '{oldContainer.Name}' does not implement IHotReloadCapablePlugin."),
+                    message: GetParticularString("{0} is plugin name", $"Plugin '{oldContainer.Name}' does not implement IHotReloadPlugin."),
                     request: request,
                     matchKey: matchKey,
                     oldVersion: oldContainer.Version);
@@ -77,7 +84,7 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                     oldVersion: oldContainer.Version);
             }
 
-            DotnetPluginInfo[] matchedCandidates = [.. PluginDiscoverer
+            DotnetPluginInfo[] matchedCandidates = staged is not null ? [staged] : [.. PluginDiscoverer
                 .DiscoverPlugins("plugins", PluginDiscoveryMode.UpdatedOnly)
                 .OfType<DotnetPluginInfo>()
                 .Where(x => string.Equals(
@@ -104,7 +111,13 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
             }
 
             DotnetPluginInfo candidateInfo = matchedCandidates[0];
-            PluginContainer? candidateContainer = dotnetPluginLoader.LoadPluginCandidate(candidateInfo, out LoadDetails loadDetails);
+            var module = candidateInfo.Module;
+            if (RestartRequired.Contains(module.ModuleName) || module.IsCoreModule || module.SpecifiesDependencies ||
+                module.IsRequiredCoreModule || oldContainer.Module.Dependencies.Length > 0 ||
+                oldContainer.PluginAssembly.GetName().Name != module.ModuleName || oldContainer.Name != candidateInfo.Metadata.Name)
+                return Reject(HotReloadReasonCode.DependencyBlocked,
+                    "插件身份或依赖不允许在线交接", request, matchKey);
+            PluginContainer? candidateContainer = dotnetPluginLoader.LoadPluginCandidate(candidateInfo, out LoadDetails loadDetails, image);
             if (candidateContainer is null) {
                 return Reject(
                     code: HotReloadReasonCode.LoadFailed,
@@ -119,16 +132,17 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                 CleanupCandidate(candidateContainer, matchKey, request);
                 return Reject(
                     code: HotReloadReasonCode.NotOptedIn,
-                    message: GetParticularString("{0} is plugin name", $"Candidate plugin '{candidateContainer.Name}' does not implement IHotReloadCapablePlugin."),
+                    message: GetParticularString("{0} is plugin name", $"Candidate plugin '{candidateContainer.Name}' does not implement IHotReloadPlugin."),
                     request: request,
                     matchKey: matchKey,
                     oldVersion: oldContainer.Version,
                     newVersion: candidateContainer.Version);
             }
 
-            HotReloadRuntimeSnapshot runtimeSnapshot = CaptureRuntimeSnapshot();
+            HotReloadRuntimeSnapshot runtimeSnapshot;
             HotReloadExportResult exportResult;
             try {
+                runtimeSnapshot = CaptureRuntimeSnapshot();
                 HotReloadExportContext exportContext = new(
                     SchemaVersion: request.SchemaVersion,
                     MatchKey: matchKey,
@@ -233,6 +247,7 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                 candidateHotReload: candidateHotReload,
                 envelope: envelope,
                 candidateConfig: candidateConfig,
+                persist: persist,
                 cancellationToken: cancellationToken);
         }
 
@@ -245,6 +260,7 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
             IHotReloadPlugin candidateHotReload,
             HotReloadEnvelope envelope,
             ConfigRegistrar candidateConfig,
+            Action? persist,
             CancellationToken cancellationToken) {
             HotReloadCommitStage stage = HotReloadCommitStage.ShutdownOld;
             HotReloadReasonCode commitFailureCode = HotReloadReasonCode.None;
@@ -281,12 +297,22 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                         cancellationToken: cancellationToken);
                 }
 
-                stage = HotReloadCommitStage.UnloadOld;
-                PluginLoader.ForceUnloadPlugin(oldContainer);
-
                 stage = HotReloadCommitStage.PromoteNew;
+                if (!CanHotReloadTopology(oldContainer, out _)) throw new InvalidOperationException("插件依赖已改变");
+                persist?.Invoke();
+                if (!ModuleAssemblyLoader.Promote(candidateContainer.Module, oldContainer.Module))
+                    throw new InvalidOperationException("插件依赖或运行版本已改变");
                 candidateContainer.LoadStatus = PluginLoadStatus.Loaded;
-                ImmutableInterlocked.Update(ref Plugins, plugins => plugins.Add(candidateContainer));
+                ImmutableInterlocked.Update(ref Plugins, plugins => plugins.Replace(oldContainer, candidateContainer));
+                stage = HotReloadCommitStage.UnloadOld;
+                try {
+                    PluginLoader.ForceUnloadPlugin(oldContainer);
+                    oldContainer.LoadStatus = PluginLoadStatus.Unloaded;
+                }
+                catch (Exception cleanup) {
+                    // Publication has committed. Never resurrect the old instance alongside the new one.
+                    Logger.Warning(category: "HotReload", message: $"Old plugin disposal failed: {cleanup.Message}");
+                }
 
                 Logger.SuccessWithMetadata(
                     category: "HotReload",
@@ -300,9 +326,6 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                     oldVersion: oldContainer.Version,
                     newVersion: candidateContainer.Version,
                     message: GetParticularString("{0} is plugin name", $"Plugin '{oldContainer.Name}' hot reloaded successfully."));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
-                throw;
             }
             catch (Exception ex) {
                 commitFailureCode = stage == HotReloadCommitStage.ShutdownOld
@@ -336,9 +359,16 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
             Exception? exception,
             CancellationToken cancellationToken) {
             try {
+                if (commitFailureCode != HotReloadReasonCode.ShutdownFailed) {
+                    try { await candidateContainer.Plugin.ShutdownAsync(CancellationToken.None); }
+                    catch (Exception cleanup) {
+                        commitFailureCode = HotReloadReasonCode.RollbackFailed;
+                        commitFailureMessage += " | Candidate cleanup failed: " + cleanup.Message;
+                    }
+                }
                 HotReloadAbortResult rollback = await oldHotReload.ResumeAfterHotReloadAbortAsync(
                     new HotReloadAbortContext(envelope, commitFailureCode, commitFailureMessage),
-                    cancellationToken);
+                    CancellationToken.None);
 
                 if (!rollback.Recovered) {
                     string rollbackMessage = rollback.Message ?? GetParticularString("{0} is plugin name", $"Plugin '{oldContainer.Name}' failed to recover after hot reload commit failure.");

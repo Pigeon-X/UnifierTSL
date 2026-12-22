@@ -25,12 +25,19 @@ namespace UnifierTSL.Module
         public ImmutableArray<LoadedModule> DependencyModules => dependencyModules;
         private ImmutableArray<LoadedModule> dependencyModules = [];
 
+        // A resolver may still have a pre-swap cache snapshot. It must never bind
+        // another plugin to an assembly that is about to be unloaded.
+        internal object ReferenceGate { get; } = new();
+        internal bool Replaced { get; set; }
+
         public static void Reference(LoadedModule dependency, LoadedModule dependent) {
-            if (!dependent.dependencyModules.Contains(dependency)) {
-                ImmutableInterlocked.Update(ref dependent.dependencyModules, x => x.Add(dependency));
-            }
-            if (!dependency.dependentModules.Contains(dependent)) {
-                ImmutableInterlocked.Update(ref dependency.dependentModules, x => x.Add(dependent));
+            lock (dependency.ReferenceGate) {
+                if (dependency.Replaced || dependency.Unloaded)
+                    throw new FileLoadException("Module was replaced during dependency resolution.");
+                ImmutableInterlocked.Update(ref dependent.dependencyModules,
+                    items => items.Contains(dependency) ? items : items.Add(dependency));
+                ImmutableInterlocked.Update(ref dependency.dependentModules,
+                    items => items.Contains(dependent) ? items : items.Add(dependent));
             }
         }
         public static void Unreference(LoadedModule dependency, LoadedModule dependent) {

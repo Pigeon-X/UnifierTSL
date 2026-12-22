@@ -184,7 +184,7 @@ namespace UnifierTSL.Module
             foreach (LoadedModule m in module.GetDependentOrder(true, false)) {
                 Logger.Debug(GetString($"Unloading module {m.Signature.FilePath}"));
                 m.Unload();
-                moduleCache.Remove(m.Signature.FilePath, out _);
+                moduleCache.TryRemove(new KeyValuePair<string, LoadedModule>(m.Signature.FilePath, m));
             }
         }
 
@@ -208,8 +208,6 @@ namespace UnifierTSL.Module
                 }
 
                 ModuleLoadContext context = CreateLoadContext(fullPath);
-                context.ResolvingSharedAssemblyPreferred += OnResolvingPreferred;
-                context.ResolvingSharedAssemblyFallback += OnResolvingFallback;
                 Assembly asm = context.LoadFromStream(fullPath);
                 ModuleDependenciesAttribute? dependencyAttr = asm.GetCustomAttribute<ModuleDependenciesAttribute>();
                 IDependencyProvider? dependenciesProvider = dependencyAttr?.DependenciesProvider;
@@ -256,12 +254,12 @@ namespace UnifierTSL.Module
 
         private Assembly? OnResolvingPreferred(AssemblyLoadContext context, AssemblyName name) {
             ImmutableArray<LoadedModule> snapshot = moduleCache.Values.ToImmutableArray();
-            LoadedModule? module = snapshot.FirstOrDefault(x => x.Context == context);
+            LoadedModule? module = snapshot.FirstOrDefault(x => x.Context == context) ?? (context as ModuleLoadContext)?.StagedModule;
             if (module is null) {
                 return null;
             }
             foreach (LoadedModule? otherModule in snapshot) {
-                if (otherModule == module) {
+                if (otherModule == module || otherModule.Signature.FilePath == module.Signature.FilePath) {
                     continue;
                 }
                 if (otherModule.Assembly.GetName().FullName == name.FullName) {
@@ -274,11 +272,11 @@ namespace UnifierTSL.Module
 
         private Assembly? OnResolvingFallback(AssemblyLoadContext context, AssemblyName name) {
             ImmutableArray<LoadedModule> snapshot = moduleCache.Values.ToImmutableArray();
-            LoadedModule? module = snapshot.FirstOrDefault(x => x.Context == context);
+            LoadedModule? module = snapshot.FirstOrDefault(x => x.Context == context) ?? (context as ModuleLoadContext)?.StagedModule;
 
             if (module is not null) {
                 foreach (LoadedModule? otherModule in snapshot) {
-                    if (otherModule == module) {
+                    if (otherModule == module || otherModule.Signature.FilePath == module.Signature.FilePath) {
                         continue;
                     }
                     if (otherModule.Assembly.GetName().Name == name.Name) {
@@ -299,8 +297,27 @@ namespace UnifierTSL.Module
             return null;
         }
 
-        private ModuleLoadContext CreateLoadContext(string filePath) {
-            return new ModuleLoadContext(new FileInfo(filePath));
+        internal ModuleLoadContext CreateLoadContext(string filePath) {
+            var context = new ModuleLoadContext(new FileInfo(filePath));
+            context.ResolvingSharedAssemblyPreferred += OnResolvingPreferred;
+            context.ResolvingSharedAssemblyFallback += OnResolvingFallback;
+            return context;
+        }
+
+        internal static bool Promote(LoadedModule candidate, LoadedModule? expected) {
+            var path = candidate.Signature.FilePath;
+            if (expected is null) {
+                if (!moduleCache.TryAdd(path, candidate)) return false;
+            }
+            else {
+                lock (expected.ReferenceGate) {
+                    if (expected.Unloaded || expected.Replaced || !expected.DependentModules.IsEmpty ||
+                        !moduleCache.TryUpdate(path, candidate, expected)) return false;
+                    expected.Replaced = true;
+                }
+            }
+            candidate.Context.StagedModule = null;
+            return true;
         }
 
         private static readonly ConcurrentDictionary<string, LoadedModule> moduleCache = new();

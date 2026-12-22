@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs"/>
+    <Reference Include="../../src/UnifierTSL/bin/Release/net9.0/*.dll"/>
+    <ProjectReference Include="Provider/Provider.csproj;V1/V1.csproj;V2/V2.csproj;V3/V3.csproj" ReferenceOutputAssembly="false"/>
+  </ItemGroup>
+  <Target Name="CopyProbes" AfterTargets="Build">
+    <Copy SourceFiles="Provider/bin/$(Configuration)/net9.0/ProbeProvider.dll" DestinationFolder="$(OutDir)fixtures"/>
+    <Copy SourceFiles="V1/bin/$(Configuration)/net9.0/LiveProbe.dll" DestinationFolder="$(OutDir)fixtures/1"/>
+    <Copy SourceFiles="V2/bin/$(Configuration)/net9.0/LiveProbe.dll" DestinationFolder="$(OutDir)fixtures/2"/>
+    <Copy SourceFiles="V3/bin/$(Configuration)/net9.0/LiveProbe.dll" DestinationFolder="$(OutDir)fixtures/3"/>
+  </Target>
+</Project>

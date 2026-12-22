@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>ProbeProvider</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);Provider</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="../../../src/UnifierTSL/bin/Release/net9.0/*.dll" Private="false"/>
+
+  </ItemGroup>
+</Project>

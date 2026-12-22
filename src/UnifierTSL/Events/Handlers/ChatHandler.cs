@@ -75,6 +75,7 @@ namespace UnifierTSL.Events.Handlers
                     continue;
                 }
                 try {
+                    if (PluginConsole.TryHandle(input, text => Console.WriteLine(AnsiSanitizer.SanitizeEscapes(text)))) continue;
                     MessageEvent.Invoke(new MessageEvent(new(null, byte.MaxValue), input, input), out _);
                 }
                 catch {

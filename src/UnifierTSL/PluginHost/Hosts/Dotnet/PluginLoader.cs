@@ -21,9 +21,9 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
         public string Name => "UTSL-PluginLoader";
         public string? CurrentLogCategory => null;
 
-        internal PluginContainer? LoadPluginCandidate(DotnetPluginInfo info, out LoadDetails loadDetails) {
+        internal PluginContainer? LoadPluginCandidate(DotnetPluginInfo info, out LoadDetails loadDetails, byte[]? image = null) {
             FileInfo file = new(info.Location.FilePath);
-            if (!file.Exists) {
+            if (image is null && !file.Exists) {
                 Logger.WarningWithMetadata(
                     category: "HotReload",
                     message: GetParticularString("{0} is plugin file path", $"Candidate plugin file '{info.Location.FilePath}' does not exist."),
@@ -32,29 +32,34 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                 return null;
             }
 
-            ModuleLoadContext context = new(file);
+            ModuleLoadContext context = new ModuleAssemblyLoader("plugins").CreateLoadContext(file.FullName);
             Assembly? loadedAssembly = null;
             try {
-                loadedAssembly = context.LoadFromStream(info.Location.FilePath);
+                image ??= File.ReadAllBytes(file.FullName);
+                if (!string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image)), info.Location.Hash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("插件检查后已变化");
+                using var stream = new MemoryStream(image, writable: false);
+                loadedAssembly = context.LoadFromStream(stream);
+                LoadedModule module = new(context, loadedAssembly, [], info.Location, null);
+                context.StagedModule = module;
                 Type? type = loadedAssembly.GetType(info.EntryPoint.EntryPointString);
                 if (type is null) {
                     Logger.WarningWithMetadata(
                         category: "HotReload",
                         message: GetParticularString("{0} is plugin entry point", $"Candidate entry point '{info.EntryPoint.EntryPointString}' was not found."),
                         metadata: [new("PluginFile", info.Location.FilePath)]);
-                    context.Unload();
+                    if (context.StagedModule is { } pending) pending.Unload(); else context.Unload();
                     loadDetails = LoadDetails.Failed;
                     return null;
                 }
 
                 if (!TryCreatePluginInstance(info, type, out IPlugin instance)) {
-                    context.Unload();
+                    if (context.StagedModule is { } pending) pending.Unload(); else context.Unload();
                     loadDetails = LoadDetails.Failed;
                     return null;
                 }
 
                 context.AddDisposeAction(async () => await instance.DisposeAsync());
-                LoadedModule module = new(context, loadedAssembly, [], FileSignature.Generate(info.Location.FilePath), null);
                 PluginContainer container = new(info.Metadata, module, instance);
                 loadDetails = LoadDetails.Success;
                 return container;
@@ -66,7 +71,7 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
                     metadata: [new("PluginFile", info.Location.FilePath)],
                     ex: ex);
                 try {
-                    context.Unload();
+                    if (context.StagedModule is { } pending) pending.Unload(); else context.Unload();
                 }
                 catch (Exception unloadEx) {
                     Logger.LogHandledExceptionWithMetadata(
