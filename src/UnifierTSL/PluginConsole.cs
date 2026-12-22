@@ -35,11 +35,11 @@ internal static class PluginConsole
             "确认" when fields.Length==3 => "plugin-apply",
             "开" when fields.Length==2 => "plugin-enable",
             "关" when fields.Length==2 => "plugin-disable",
-            "状态" when fields.Length==2 => "plugin-status",
+            "状态" when fields.Length is 2 or 3 => "plugin-status",
             _ => ""
         };
         if (action=="") {
-            write("插件 检查 \"本机DLL完整路径\"  |  插件 确认 编号  |  插件 回退 \"上版DLL完整路径\"  |  插件 状态  |  插件 开/关");
+            write("插件 检查 \"本机DLL完整路径\"  |  插件 确认 编号  |  插件 回退 \"上版DLL完整路径\"  |  插件 状态 [程序集名]  |  插件 开/关");
             return true;
         }
         try {

@@ -24,25 +24,38 @@ public partial class DotnetPluginHost
     private static string DisabledPath => Path.Combine(LauncherConfigStore.RootConfigRelativeDir, ".plugin-maintenance-off");
     private static string Root => Path.GetFullPath("plugins");
     private static readonly HashSet<string> RestartRequired = new(StringComparer.OrdinalIgnoreCase) {
-        "TShockAPI", "PGameAPI", "EdgeStitch", "WorldSwitchRouter",
+        "TShockAPI", "PGameAPI", "EdgeStitch",
         "ManagedLauncherShutdown", "CustomPlayer", "PigeonRPG", "LazyAPI", "StatusTextManager"
     };
 
     private static bool NeedsAdmissionLease(string? name) =>
-        string.Equals(name, "Dimensions.UnifierTSL", StringComparison.OrdinalIgnoreCase);
+        string.Equals(name, "Dimensions.UnifierTSL", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "WorldSwitchRouter", StringComparison.OrdinalIgnoreCase);
 
     private static PluginMaintenanceResult Failure(string message) => new(false,"error",message);
+
+    private string Capability(PluginContainer item) {
+        string name=item.PluginAssembly.GetName().Name ?? item.Name;
+        if (RestartRequired.Contains(name)) return "维护 · 核心或共享依赖";
+        if (item.Plugin is not IHotReloadPlugin) return "维护 · 运行版无交接接口";
+        if (item.Module.Dependencies.Length>0 || !CanHotReloadTopology(item,out _) ||
+            !string.Equals(item.Location.FilePath,Path.Combine(Root,name+".dll"),StringComparison.OrdinalIgnoreCase))
+            return "维护 · 依赖或目录不能独立更换";
+        if (blocked || File.Exists(DisabledPath)) return "暂存 · 在线更新关闭";
+        if (NeedsAdmissionLease(name) && !UnifiedServerCoordinator.StableForPluginChange()) return "暂缓 · 登录或切服中";
+        return "支持在线交接 · 需预检新版";
+    }
 
     public PluginMaintenanceResult MaintenanceStatus(string? assembly = null) {
         var loaded = Plugins.Where(x=>x.LoadStatus==PluginLoadStatus.Loaded);
         if (!string.IsNullOrEmpty(assembly)) {
             var match=loaded.FirstOrDefault(p=>string.Equals(p.PluginAssembly.GetName().Name,assembly,StringComparison.OrdinalIgnoreCase));
-            return new(true,"status",match?.Version.ToString() ?? "未加载","",match?.Location.Hash ?? "");
+            return new(true,"status",match==null ? "未加载" : $"{match.Version} · {Capability(match)}","",match?.Location.Hash ?? "");
         }
-        var items = loaded.Where(x=>x.Plugin is IHotReloadPlugin).Select(x=>x.Name+" "+x.Version);
-        return new(true,"status",(blocked ? "需要维护" : File.Exists(DisabledPath) ? "已关闭" : "已开启")+
-            " · 声明可交接的插件 "+string.Join("、",items.DefaultIfEmpty("无"))+
-            " · 其余插件暂存后维护（登录或切服中暂缓交接）");
+        var items = loaded.OrderBy(p=>p.Name,StringComparer.OrdinalIgnoreCase)
+            .Select(p=>$"{p.PluginAssembly.GetName().Name} {p.Version} · {Capability(p)}").ToArray();
+        string state=blocked ? "需要维护" : File.Exists(DisabledPath) ? "已关闭" : "已开启";
+        return new(true,"status",$"在线更新{state} · 已加载 {items.Length} 个插件\n"+string.Join("\n",items));
     }
 
     public async Task<PluginMaintenanceResult> SetMaintenanceAsync(bool enable) {
