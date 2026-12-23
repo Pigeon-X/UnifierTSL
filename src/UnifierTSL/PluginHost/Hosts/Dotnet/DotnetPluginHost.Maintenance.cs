@@ -16,7 +16,7 @@ public sealed record PluginMaintenanceResult(bool Ok, string Status, string Mess
 
 public partial class DotnetPluginHost
 {
-    private sealed record Plan(string Source, DotnetPluginInfo Info, PluginContainer? Previous, string Ticket, long Expires, bool StageOnly = false);
+    private sealed record Plan(string Source, DotnetPluginInfo Info, PluginContainer? Previous, string Ticket, long Expires, bool StageOnly = false, LiveFeature? Feature = null, long Generation = 0);
     private Plan? approved;
     private volatile bool blocked;
     private volatile bool stopping;
@@ -36,6 +36,9 @@ public partial class DotnetPluginHost
 
     private string Capability(PluginContainer item) {
         string name=item.PluginAssembly.GetName().Name ?? item.Name;
+        if (item.Plugin is ILiveFeatureOwner owner)
+            return blocked || File.Exists(DisabledPath) ? "暂存 · 在线更新关闭" :
+                $"可重载功能 · {owner.Feature.Description} · 第 {owner.Feature.Generation} 代 · 核心仅暂存";
         if (RestartRequired.Contains(name)) return "维护 · 核心或共享依赖";
         if (item.Plugin is not IHotReloadPlugin) return "维护 · 运行版无交接接口";
         if (item.Module.Dependencies.Length>0 || !CanHotReloadTopology(item,out _) ||
@@ -129,6 +132,10 @@ public partial class DotnetPluginHost
             if (entries.Count == 0) return Failure("未发现 UTSL 插件入口");
             var loaded = Plugins.Where(x=>string.Equals(x.PluginAssembly.GetName().Name,name,StringComparison.OrdinalIgnoreCase)).ToArray();
             PluginContainer? old = loaded.FirstOrDefault();
+            if (name.EndsWith(".Live", StringComparison.OrdinalIgnoreCase) &&
+                !Plugins.Any(p => p.LoadStatus == PluginLoadStatus.Loaded && p.Plugin is ILiveFeatureOwner &&
+                    p.PluginAssembly.GetName().Name == name[..^5]))
+                return Failure("未加载配套功能核心 " + name[..^5]);
             string before = old?.Location.Hash ?? "";
             if (old == null && (new ModuleAssemblyLoader("plugins").TryGetExistingModule(target,out _) ||
                 !Managed && Directory.Exists(Root) && Directory.EnumerateDirectories(Root).Any(d=>File.Exists(Path.Combine(d,name+".dll")))))
@@ -146,7 +153,16 @@ public partial class DotnetPluginHost
             if (File.Exists(DisabledPath)) return Hold("本服已关闭在线更新");
             if (NeedsAdmissionLease(name) && !UnifiedServerCoordinator.StableForPluginChange())
                 return Hold("正在登录或切服，请稍后重新检查");
-            if (RestartRequired.Contains(name) || info.IsCoreModule || info.SpecifiesDependencies || info.IsRequiredCoreModule)
+            if (reload && old?.Plugin is ILiveFeatureOwner owner) {
+                if (entries.Count != 1 || loaded.Length != 1 || before != hash || old.Name != candidate.Metadata.Name ||
+                    old.Plugin.GetType().FullName != entry) return Failure("只允许重新初始化正在运行的功能。");
+                var feature = owner.Feature;
+                string number = Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
+                approved = new(source, candidate, old, number, Environment.TickCount64+300000,
+                    Feature:feature, Generation:feature.Generation);
+                return new(true,"ready",$"{name} · {feature.Description} · 保留核心和会话",number,hash,before);
+            }
+            if (old?.Plugin is ILiveFeatureOwner || RestartRequired.Contains(name) || info.IsCoreModule || info.SpecifiesDependencies || info.IsRequiredCoreModule)
                 return Hold("核心或共享依赖插件需手动维护");
             if (Directory.Exists(Path.Combine(Root,name)) || old?.Module.Dependencies.Length > 0)
                 return Hold("插件含独立目录或私有依赖，需手动维护");
@@ -206,6 +222,16 @@ public partial class DotnetPluginHost
             var location = plan.Info.Location;
             if (Hash(image)!=location.Hash || (plan.Previous!=null && !Plugins.Contains(plan.Previous)))
                 return Failure("检查后插件有变动，请重新检查");
+            if (plan.Feature is { } feature) {
+                if (plan.Previous?.Plugin is not ILiveFeatureOwner owner || !ReferenceEquals(owner.Feature,feature) ||
+                    feature.Generation != plan.Generation || plan.Previous.Location.Hash != location.Hash ||
+                    plan.Previous.LoadStatus != PluginLoadStatus.Loaded ||
+                    (!Managed && !plan.Previous.Location.ContentEquals(plan.Previous.Location.FilePath)))
+                    return Failure("功能版本已变化，请重新检查。");
+                feature.Reinitialize();
+                return new(true,"applied",$"{feature.Description} 已重新初始化 · 第 {feature.Generation} 代 · 核心未卸载",
+                    "",location.Hash,location.Hash);
+            }
             if (plan.StageOnly) {
                 string folder = Path.Combine(LauncherConfigStore.RootConfigRelativeDir,"插件待维护",location.Hash);
                 Directory.CreateDirectory(folder);

@@ -206,12 +206,13 @@ public partial class DotnetPluginHost
                 if(Hash(ReadImage(item.Source))!=item.Info.Location.Hash ||
                     (item.Previous!=null && (!Plugins.Contains(item.Previous) ||
                      !item.Previous.Location.ContentEquals(item.Previous.Location.FilePath))) ||
-                    (item.Previous==null || !EqualName(target,item.Previous.Location.FilePath)) && File.Exists(target))
+                    (item.Feature==null && (item.Previous==null || !EqualName(target,item.Previous.Location.FilePath)) && File.Exists(target)) ||
+                    (item.Feature!=null && item.Feature.Generation!=item.Generation))
                     return Failure("预检后发生变化，未执行。请重新扫描。");
             }
             foreach(var item in preview.Items) {
                 var check=CheckOne(item.Source,item.Previous?.Location.Hash==item.Info.Location.Hash);
-                if(!check.Ok || approved is not { } next || next.StageOnly!=item.StageOnly ||
+                if(!check.Ok || approved is not { } next || next.StageOnly!=item.StageOnly || next.Feature!=item.Feature || next.Generation!=item.Generation ||
                     next.Info.Location.Hash!=item.Info.Location.Hash || next.Previous!=item.Previous)
                     throw new IOException("预检状态已变化，请重新检查。"+check.Message);
                 var result=await ApplyOneAsync(next.Ticket);

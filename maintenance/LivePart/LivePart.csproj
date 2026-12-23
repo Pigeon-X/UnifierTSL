@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build one optional feature with -p:FeatureSource=.../X.Live.cs. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);UTSL_LIVE_PART</DefineConstants>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>$([System.IO.Path]::GetFileNameWithoutExtension('$(FeatureSource)'))</AssemblyName>
+    <BaseOutputPath>bin/$(AssemblyName)/</BaseOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Entry.cs" />
+    <Compile Include="$(FeatureSource)" Link="Feature.cs" />
+    <Reference Include="UnifierTSL;Newtonsoft.Json" HintPath="$(UtslReferenceDir)/%(Identity).dll" Private="false" />
+  </ItemGroup>
+  <Target Name="ValidateInput" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(FeatureSource)') Or !Exists('$(UtslReferenceDir)/UnifierTSL.dll')" Text="Set FeatureSource to an X.Live.cs file and UtslReferenceDir to the .NET 10 engine lib folder." />
+  </Target>
+</Project>

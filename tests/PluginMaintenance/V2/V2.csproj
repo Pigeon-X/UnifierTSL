@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>LiveProbe</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <DefineConstants>$(DefineConstants);V2</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="../../../src/UnifierTSL/bin/Release/net9.0/*.dll" Private="false"/>
+    <Reference Include="../../../src/UnifierTSL/bin/Release/net10.0/*.dll" Private="false"/>
     <ProjectReference Include="../Provider/Provider.csproj"/><Compile Include="../Probe.cs"/>
   </ItemGroup>
 </Project>

@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <UtslReferenceDir Condition="'$(UtslReferenceDir)'==''">../../src/UnifierTSL/bin/Release/net9.0</UtslReferenceDir>
+    <UtslReferenceDir Condition="'$(UtslReferenceDir)'==''">../../src/UnifierTSL/bin/Release/net10.0</UtslReferenceDir>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(UtslReferenceDir)/*.dll" Private="false"/>

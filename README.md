@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/CedaryCat/UnifierTSL/actions/workflows/build.yaml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/CedaryCat/UnifierTSL/build.yaml?branch=main&label=build&style=flat-square"></a>
   <a href="https://github.com/CedaryCat/UnifierTSL/actions/workflows/docs-check.yaml"><img alt="Docs Check" src="https://img.shields.io/github/actions/workflow/status/CedaryCat/UnifierTSL/docs-check.yaml?label=docs&style=flat-square"></a>
-  <a href="./src/UnifierTSL.slnx"><img alt=".NET 9.0" src="https://img.shields.io/badge/.NET-9.0-512BD4?style=flat-square&logo=dotnet&logoColor=white"></a>
+  <a href="./src/UnifierTSL.slnx"><img alt=".NET 10.0" src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square&logo=dotnet&logoColor=white"></a>
   <a href="./LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-green?style=flat-square"></a>
 </p>
 
@@ -139,7 +139,7 @@ The baseline values below come straight from project files and restored package 
 
 | Component | Version | Source |
 |:--|:--|:--|
-| Target framework | `.NET 9.0` | `src/UnifierTSL/*.csproj` |
+| Target framework | `.NET 10.0` | `src/UnifierTSL/*.csproj` |
 | Terraria | `1.4.6.2` | `OTAPI.dll` from the OTAPI USP package referenced by this project |
 | OTAPI USP | `1.2.2-terraria.1.4.6.2` | `src/UnifierTSL/UnifierTSL.csproj` |
 
@@ -160,7 +160,7 @@ Additional dependency baselines:
 | Package | Version | Source |
 |:--|:--|:--|
 | ModFramework | `1.1.15` | `src/UnifierTSL/UnifierTSL.csproj` |
-| MonoMod.RuntimeDetour | `25.2.3` | `src/UnifierTSL/UnifierTSL.csproj` |
+| MonoMod.RuntimeDetour | `25.3.6` | `src/UnifierTSL/UnifierTSL.csproj` |
 | Tomlyn | `0.19.0` | `src/UnifierTSL/UnifierTSL.csproj` |
 | linq2db | `5.4.1` | `src/UnifierTSL/UnifierTSL.csproj` |
 | Microsoft.Data.Sqlite | `9.0.0` | `src/UnifierTSL/UnifierTSL.csproj` |
@@ -221,8 +221,8 @@ Choose the requirement set that matches how you plan to run UnifierTSL:
 
 | Workflow | Requirements |
 |:--|:--|
-| **Release bundles only** | [.NET 9 Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) on the target host |
-| **From source / Publisher** | [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) + `msgfmt` in `PATH` (for `.mo` files) |
+| **Release bundles only** | [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) on the target host |
+| **From source / Publisher** | [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) + `msgfmt` in `PATH` (for `.mo` files) |
 
 ### Option A: Use a Release Bundle
 
@@ -302,13 +302,13 @@ dotnet run --project src/UnifierTSL/UnifierTSL.csproj -- \
   -joinserver first
 ```
 
-> **Note**: Default Publisher output directory is `src/UnifierTSL.Publisher/bin/<Configuration>/net9.0/utsl-<rid>/`.
+> **Note**: Default Publisher output directory is `src/UnifierTSL.Publisher/bin/<Configuration>/net10.0/utsl-<rid>/`.
 > `UnifierTSL.ConsoleClient` should only be launched by the launcher; pipe arguments are injected automatically.
 
 **5.** *(Optional, simplest Visual Studio debug flow)* Use the bundled launch profiles:
 
 1. Set startup project to `UnifierTSL.Publisher` and run it once.
-2. The bundled Publisher profile writes to `src/UnifierTSL.Publisher/bin/Debug/net9.0/utsl-publish/` because it uses `--use-rid-folder false --clean-output-dir false --output-path "utsl-publish"`.
+2. The bundled Publisher profile writes to `src/UnifierTSL.Publisher/bin/Debug/net10.0/utsl-publish/` because it uses `--use-rid-folder false --clean-output-dir false --output-path "utsl-publish"`.
 3. Switch startup project to `UnifierTSL`, choose the `Executable` launch profile, and start debugging.
 4. That profile runs the published launcher from `utsl-publish` and debugs the published program directly.
 
@@ -423,7 +423,7 @@ Each `-server` value is whitespace-separated `key:value` pairs parsed by `Launch
 |:--|:--|:--|:--|
 | `--rid` | Target runtime identifier. If omitted, Publisher infers the current host RID; explicit input is still recommended | e.g. `win-x64`, `linux-x64`, `osx-x64` | Auto-detected from current host |
 | `--excluded-plugins` | Plugin projects to skip | Comma-separated or repeated | — |
-| `--output-path` | Base output directory | Absolute or relative path | `src/.../bin/<Config>/net9.0` |
+| `--output-path` | Base output directory | Absolute or relative path | `src/.../bin/<Config>/net10.0` |
 | `--use-rid-folder` | Append `utsl-<rid>` folder | `true` / `false` | `true` |
 | `--clean-output-dir` | Clear existing output first | `true` / `false` | `true` |
 

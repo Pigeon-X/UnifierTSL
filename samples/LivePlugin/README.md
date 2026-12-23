@@ -4,7 +4,7 @@
 
 ## 构建
 
-在仓库根目录执行 `dotnet build samples/LivePlugin -c Release -p:UtslReferenceDir="本机引擎的 lib 绝对路径"`。引用必须来自实际目标引擎。默认使用仓库 Release 构建的 net9.0 目录。只把生成的 LivePlugin.dll 作为待检查文件。不要发布引擎依赖或测试程序集。
+在仓库根目录执行 `dotnet build samples/LivePlugin -c Release -p:UtslReferenceDir="本机引擎的 lib 绝对路径"`。引用必须来自实际目标引擎。默认使用仓库 Release 构建的 net10.0 目录。只把生成的 LivePlugin.dll 作为待检查文件。不要发布引擎依赖或测试程序集。
 
 ## 生命周期
 

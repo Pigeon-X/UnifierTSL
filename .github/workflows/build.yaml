@@ -38,7 +38,7 @@ on:
         type: string
 
 env:
-  DOTNET_VERSION: '9.0.x'
+  DOTNET_VERSION: '10.0.x'
   PROJECT_PATH: 'src/'
   PUBLISHER_PATH: 'src/UnifierTSL.Publisher/UnifierTSL.Publisher.csproj'
   EXCLUDED_PLUGINS: 'ExamplePlugin,ExamplePlugin.Features'
@@ -159,7 +159,7 @@ jobs:
 
       - name: Run Publisher
         run: |
-          dotnet src/UnifierTSL.Publisher/bin/Release/net9.0/UnifierTSL.Publisher.dll --rid ${{ matrix.arch }} --excluded-plugins ${{ env.EXCLUDED_PLUGINS }} --output-path "${{ github.workspace }}/utsl-${{ matrix.arch }}" --use-rid-folder false --clean-output-dir true
+          dotnet src/UnifierTSL.Publisher/bin/Release/net10.0/UnifierTSL.Publisher.dll --rid ${{ matrix.arch }} --excluded-plugins ${{ env.EXCLUDED_PLUGINS }} --output-path "${{ github.workspace }}/utsl-${{ matrix.arch }}" --use-rid-folder false --clean-output-dir true
         shell: bash
 
       - name: Create version file

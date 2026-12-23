@@ -1,6 +1,7 @@
 using UnifierTSL.PluginHost;
 using UnifierTSL.PluginHost.Hosts.Dotnet;
 using UnifierTSL.Module;
+using UnifierTSL.Plugins;
 // Only detach the console formatter in this isolated test process. No launcher UI.
 var core=UnifierTSL.UnifierApi.LogCore;
 var field=typeof(UnifierTSL.Logging.Logger).GetField("localWriter",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
@@ -20,6 +21,31 @@ void Check(bool ok,string test) {
     if(!ok) throw new Exception(test);
     Console.WriteLine("PASS "+test);
 }
+var feature=new LiveFeature<Func<int,int>>("probe","probe/1",()=>value=>value+1,
+    fn=>{ if(fn(5)<6)throw new InvalidOperationException("bad feature"); });
+var owner=new object();
+void RejectFeature(Action apply,string title) {
+    var current=feature.Current;
+    var version=feature.Generation;
+    try { apply(); throw new Exception(title); }
+    catch(InvalidOperationException){ Check(feature.Generation==version && ReferenceEquals(current,feature.Current),title); }
+}
+RejectFeature(()=>feature.Install(owner,"probe/2",()=>new Func<int,int>(v=>v+2)),"incompatible feature version");
+RejectFeature(()=>feature.Install(owner,"probe/1",()=>new Func<string,string>(v=>v)),"incompatible feature signature");
+RejectFeature(()=>feature.Install(owner,"probe/1",()=>new Func<int,int>(v=>v)),"invalid feature rejected");
+var original=feature.Current;
+bool fail=false;
+feature.Install(owner,"probe/1",()=>fail?throw new InvalidOperationException():new Func<int,int>(v=>v+2));
+Check(original(5)==6 && feature.Current(5)==7 && feature.Generation==2,"readers keep prior feature");
+RejectFeature(()=>feature.Install(new object(),"probe/1",()=>new Func<int,int>(v=>v+3)),"duplicate feature owner");
+fail=true;
+RejectFeature(feature.Reinitialize,"failed initialization keeps active generation");
+fail=false;
+feature.Reinitialize();
+feature.Remove(new object());
+Check(feature.Generation==3 && feature.Current(5)==7,"reinitialize and stale shutdown");
+feature.Remove(owner);
+Check(feature.Generation==4 && feature.Current(5)==6,"restore embedded implementation");
 File.Copy(Path.Combine(fixtures,"ProbeProvider.dll"),Path.Combine(dir,"ProbeProvider.dll"));
 
 loader.Load();
