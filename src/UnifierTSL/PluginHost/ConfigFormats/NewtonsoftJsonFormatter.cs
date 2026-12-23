@@ -19,12 +19,12 @@ namespace UnifierTSL.PluginHost.ConfigFormats
         }
 
         public string Serialize<TConfig>(TConfig? config) where TConfig : class {
-            return JsonConvert.SerializeObject(config, _settings);
+            return ChineseJson.ToConfig<TConfig>(JsonConvert.SerializeObject(config, _settings));
         }
 
         public TConfig? Deserialize<TConfig>(string content) where TConfig : class, new() {
             if (string.IsNullOrWhiteSpace(content)) return null;
-            return JsonConvert.DeserializeObject<TConfig>(content, _settings);
+            return JsonConvert.DeserializeObject<TConfig>(ChineseJson.FromConfig<TConfig>(content), _settings);
         }
     }
 }

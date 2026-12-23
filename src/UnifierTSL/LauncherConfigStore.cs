@@ -1,4 +1,5 @@
 using System.Text.Json;
+using UnifierTSL.Plugins;
 
 namespace UnifierTSL
 {
@@ -75,7 +76,7 @@ namespace UnifierTSL
 
         public bool TrySaveRootConfiguration(RootLauncherConfiguration config) {
             RootLauncherConfiguration normalized = NormalizeRootConfiguration(config);
-            string content = JsonSerializer.Serialize(normalized, serializerOptions);
+            string content = ChineseJson.Write("launcher", JsonSerializer.Serialize(normalized, serializerOptions));
 
             try {
                 lock (ioGate) {
@@ -106,7 +107,7 @@ namespace UnifierTSL
                     EnsureRootConfigDirectoryExists();
                     File.WriteAllText(
                         RootConfigPath,
-                        JsonSerializer.Serialize(config, serializerOptions));
+                        ChineseJson.Write("launcher", JsonSerializer.Serialize(config, serializerOptions)));
                 }
             }
             catch (Exception ex) {
@@ -129,7 +130,7 @@ namespace UnifierTSL
 
         private RootLauncherConfiguration DeserializeRootConfiguration(string content) {
             return NormalizeRootConfiguration(JsonSerializer.Deserialize<RootLauncherConfiguration>(
-                content,
+                ChineseJson.Read("launcher", content),
                 serializerOptions));
         }
     }
