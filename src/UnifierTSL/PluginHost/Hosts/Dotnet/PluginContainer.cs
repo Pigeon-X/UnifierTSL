@@ -15,7 +15,10 @@ namespace UnifierTSL.PluginHost.Hosts.Dotnet
         public string Description => metadata.Description;
         public Version Version => metadata.Version;
         public IPlugin Plugin => plugin;
-        public FileSignature Location => module.Signature;
+        // The loaded module keeps its original signature; a managed sandbox is immutable.
+        private volatile FileSignature? activePackage;
+        public FileSignature Location => activePackage ?? module.Signature;
+        internal void SetActivePackage(FileSignature file) => activePackage = file;
         public LoadedModule Module => module;
         public Assembly PluginAssembly => module.Assembly;
 

@@ -74,6 +74,47 @@ Check(init.Ok && (await host.ApplyPluginAsync(init.Ticket)).Ok && slot.Generatio
       ReferenceEquals(provider,host.Plugins.Single(x=>x.Name=="ProbeProvider").Plugin),
       "standalone reload keeps provider object");
 Check(!(await host.ApplyPluginAsync(init.Ticket)).Ok && slot.Generation==3,"feature ticket is single use");
+var providerPath=Path.Combine(dir,"ProbeProvider.dll");
+var builtin=File.ReadAllBytes(providerPath);
+var package=UnifierTSL.Packaging.FeaturePackage.Read(builtin)!;
+var newer=package.Pack(builtin,File.ReadAllBytes(Path.Combine(fixtures,"ProbeProvider.Feature.dll")));
+var concrete=(LiveFeature<Func<int,int>>)slot;
+var savedReader=concrete.Current;
+Check(package.CoreHash==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(builtin)), "blank resource identifies exact base DLL");
+File.WriteAllBytes(providerPath,newer);
+var update=await host.CheckDirectoryAsync("更新","ProbeProvider");
+Check(update.Ok && update.Message.Contains("单 DLL") && File.ReadAllBytes(providerPath).SequenceEqual(builtin) &&
+      concrete.Current(5)==6, "single DLL overwrite restores original during preview");
+var applied=await host.ApplyPluginAsync(update.Ticket);
+Check(applied.Ok && concrete.Current(5)==15 && savedReader(5)==6 && slot.Generation==4 &&
+    provider==host.Plugins.Single(p=>p.Name=="ProbeProvider").Plugin, "single DLL uses new delegate and keeps running host "+applied.Message);
+Check(host.MaintenanceStatus("ProbeProvider").Sha256==UnifierTSL.FileSystem.FileSignature.ComputeHash(providerPath) &&
+      File.ReadAllBytes(providerPath).SequenceEqual(newer), "updated package is launch and status identity");
+var reloadFeature=await host.CheckDirectoryAsync("重载","ProbeProvider");
+Check(reloadFeature.Ok && (await host.ApplyPluginAsync(reloadFeature.Ticket)).Ok && concrete.Current(5)==15 &&
+      slot.Generation==5, "reinitialize new implementation");
+var changed=newer.ToArray();
+changed[40]^=1;
+File.WriteAllBytes(providerPath,changed);
+var coreChange=await host.CheckDirectoryAsync("更新","ProbeProvider");
+Check(coreChange.Ok && coreChange.Message.Contains("仅暂存") && (await host.ApplyPluginAsync(coreChange.Ticket)).Ok &&
+      File.ReadAllBytes(providerPath).SequenceEqual(newer) && slot.Generation==5,"core byte difference held");
+var broken=newer.ToArray();
+broken[package.Offset+45]^=1;
+File.WriteAllBytes(providerPath,broken);
+var brokenCheck=await host.CheckDirectoryAsync("更新","ProbeProvider");
+Check(!brokenCheck.Ok && slot.Generation==5 && File.ReadAllBytes(providerPath).SequenceEqual(newer),"bad feature checksum refused");
+File.WriteAllBytes(providerPath,builtin);
+var staged=await host.CheckDirectoryAsync("更新","ProbeProvider");
+File.WriteAllBytes(Path.Combine(dir,".incoming","ProbeProvider","ProbeProvider.dll"),broken);
+Check(staged.Ok && !(await host.ApplyPluginAsync(staged.Ticket)).Ok && concrete.Current(5)==15,"candidate changed after preview");
+var revertFeature=await host.CheckDirectoryAsync("回退","ProbeProvider");
+Check(revertFeature.Ok && (await host.ApplyPluginAsync(revertFeature.Ticket)).Ok &&
+      concrete.Current(5)==6 && File.ReadAllBytes(providerPath).SequenceEqual(builtin),"single DLL rollback to built-in");
+var redoFeature=await host.CheckDirectoryAsync("回退","ProbeProvider");
+Check(redoFeature.Ok && (await host.ApplyPluginAsync(redoFeature.Ticket)).Ok &&
+      concrete.Current(5)==15 && File.ReadAllBytes(providerPath).SequenceEqual(newer),"rollback to previous packaged implementation");
+File.Delete(Path.Combine(dir,".incoming","ProbeProvider","ProbeProvider.dll"));
 File.Copy(Source(1),path);
 var first = await host.CheckDirectoryAsync("新增");
 Check(first.Ok && first.Status=="preview" && !File.Exists(path),"metadata only preview");

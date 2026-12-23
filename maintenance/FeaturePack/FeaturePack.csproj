@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/UnifierTSL/Plugins/FeaturePackage.cs" Link="FeaturePackage.cs" />
+    <Reference Include="Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp"
+               HintPath="$(MSBuildToolsPath)/Roslyn/bincore/%(Identity).dll" />
+  </ItemGroup>
+  <Target Name="CopyFeatureReferences" AfterTargets="Build">
+    <Copy SourceFiles="@(ReferencePath)" DestinationFolder="$(OutDir)refs"
+          Condition="'%(ReferencePath.FileName)' == 'System.Runtime' Or '%(ReferencePath.FileName)' == 'System.Collections' Or '%(ReferencePath.FileName)' == 'System.Linq'" />
+  </Target>
+</Project>

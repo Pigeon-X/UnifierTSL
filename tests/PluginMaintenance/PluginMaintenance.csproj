@@ -7,10 +7,15 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs"/>
+    <Compile Include="../../src/UnifierTSL/Plugins/FeaturePackage.cs" Link="FeaturePackage.cs"/>
     <Reference Include="../../src/UnifierTSL/bin/Release/net10.0/*.dll"/>
     <ProjectReference Include="Provider/Provider.csproj;V1/V1.csproj;V2/V2.csproj;V3/V3.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
   <Target Name="CopyProbes" AfterTargets="Build">
+    <MakeDir Directories="$(IntermediateOutputPath)feature"/>
+    <Csc Sources="ProviderUpdate.cs" References="@(ReferencePath)" NoStandardLib="true"
+         TargetType="Library" Deterministic="true" OutputAssembly="$(IntermediateOutputPath)feature/ProbeProvider.Feature.dll"/>
+    <Copy SourceFiles="$(IntermediateOutputPath)feature/ProbeProvider.Feature.dll" DestinationFolder="$(OutDir)fixtures"/>
     <Copy SourceFiles="Provider/bin/$(Configuration)/net10.0/ProbeProvider.dll" DestinationFolder="$(OutDir)fixtures"/>
     <Copy SourceFiles="V1/bin/$(Configuration)/net10.0/LiveProbe.dll" DestinationFolder="$(OutDir)fixtures/1"/>
     <Copy SourceFiles="V2/bin/$(Configuration)/net10.0/LiveProbe.dll" DestinationFolder="$(OutDir)fixtures/2"/>

@@ -9,4 +9,13 @@
     <Reference Include="../../../src/UnifierTSL/bin/Release/net10.0/*.dll" Private="false"/>
 
   </ItemGroup>
+  <!-- Reserve one managed resource. The release tool changes only its contents. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/utsl-feature.bin" LogicalName="UTSL.Feature.v1" />
+  </ItemGroup>
+  <Target Name="PrepareFeatureResource" BeforeTargets="PrepareForBuild">
+    <MakeDir Directories="$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/" />
+    <WriteLinesToFile File="$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/utsl-feature.bin" Encoding="ASCII" Overwrite="true"
+                      WriteOnlyWhenDifferent="true" Lines="$([System.String]::Copy('0').PadRight(32768, '0'))" />
+  </Target>
 </Project>

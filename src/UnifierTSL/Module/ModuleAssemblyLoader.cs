@@ -114,6 +114,11 @@ namespace UnifierTSL.Module
                 }
             }
 
+            if (Packaging.FeaturePackage.Retired(moduleName)) {
+                Logger.Warning(category: null, message: $"已停用旧独立功能 {moduleName}，请归档该文件并使用同名主插件。");
+                return null;
+            }
+
             if (isRequiresCoreModule && isCoreModule) {
                 Logger.Warning(
                     category: null,
