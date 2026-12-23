@@ -63,6 +63,17 @@ var pending=await host.CheckPluginAsync(Source(1));
 Check(off.Ok && pending.Status=="pending" && (await host.ApplyPluginAsync(pending.Ticket)).Ok && !File.Exists(path),"disabled stages only");
 Check((await host.SetMaintenanceAsync(true)).Ok,"enable");
 Check(!host.CaptureRunningFiles().Any(), "running files captured");
+var provider=host.Plugins.Single(x=>x.Name=="ProbeProvider").Plugin;
+var slot=((ILiveFeatureOwner)provider).Feature;
+var init=await host.CheckDirectoryAsync("重载","ProbeProvider");
+Check(init.Ok && init.Status=="preview" && slot.Generation==1,"standalone feature preview has no side effects");
+slot.Reinitialize();
+Check(!(await host.ApplyPluginAsync(init.Ticket)).Ok && slot.Generation==2,"reject stale standalone feature ticket");
+init=await host.CheckDirectoryAsync("重载","ProbeProvider.dll");
+Check(init.Ok && (await host.ApplyPluginAsync(init.Ticket)).Ok && slot.Generation==3 &&
+      ReferenceEquals(provider,host.Plugins.Single(x=>x.Name=="ProbeProvider").Plugin),
+      "standalone reload keeps provider object");
+Check(!(await host.ApplyPluginAsync(init.Ticket)).Ok && slot.Generation==3,"feature ticket is single use");
 File.Copy(Source(1),path);
 var first = await host.CheckDirectoryAsync("新增");
 Check(first.Ok && first.Status=="preview" && !File.Exists(path),"metadata only preview");
