@@ -36,8 +36,10 @@ var off=await host.SetMaintenanceAsync(false);
 var pending=await host.CheckPluginAsync(Source(1));
 Check(off.Ok && pending.Status=="pending" && (await host.ApplyPluginAsync(pending.Ticket)).Ok && !File.Exists(path),"disabled stages only");
 Check((await host.SetMaintenanceAsync(true)).Ok,"enable");
-var first = await host.CheckPluginAsync(Source(1));
-Check(first.Ok && first.Status=="ready" && !File.Exists(path),"metadata only preview");
+Check(!host.CaptureRunningFiles().Any(), "running files captured");
+File.Copy(Source(1),path);
+var first = await host.CheckDirectoryAsync("新增");
+Check(first.Ok && first.Status=="preview" && !File.Exists(path),"metadata only preview");
 Check(!(await host.ApplyPluginAsync("invalid")).Ok, "reject wrong confirmation");
 Check((await host.ApplyPluginAsync(first.Ticket)).Ok && File.Exists(path),"install one plugin");
 Check(!(await host.ApplyPluginAsync(first.Ticket)).Ok,"one-use confirmation");
@@ -76,6 +78,46 @@ Check(back.Ok && File.ReadAllBytes(saved).SequenceEqual(File.ReadAllBytes(Source
     File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(Source(1))),"atomic replace and backup");
 var restore=await host.CheckPluginAsync(saved);
 Check((await host.ApplyPluginAsync(restore.Ticket)).Ok && File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(Source(2))),"restore previous bytes");
+bool Same(int v) => File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(Source(v)));
+File.Copy(Source(3),path,true);
+var bad=await host.CheckDirectoryAsync("更新","LiveProbe");
+Check(bad.Ok && Same(2),"overwrite restores launch image before confirmation");
+Check(!(await host.ApplyPluginAsync(bad.Ticket)).Ok && Same(2),"broken candidate keeps current image");
+File.Copy(Source(1),path,true);
+var change=await host.CheckDirectoryAsync("检查");
+Check(change.Ok && Same(2),"scan collected replacement");
+File.Copy(Source(3),path,true);
+Check(!(await host.ApplyPluginAsync(change.Ticket)).Ok,"refuse second overwrite after preview");
+File.Copy(Source(1),path,true);
+change=await host.CheckDirectoryAsync("更新");
+Check((await host.ApplyPluginAsync(change.Ticket)).Ok && Same(1),"pathless update");
+var rollback=await host.CheckDirectoryAsync("回退","LiveProbe");
+Check(rollback.Ok && (await host.ApplyPluginAsync(rollback.Ticket)).Ok && Same(2),"pathless rollback");
+Check((await host.CheckDirectoryAsync("历史","LiveProbe")).Message.Contains(".history"),"history lists previous image");
+var reload=await host.CheckDirectoryAsync("重载","LiveProbe");
+Check(reload.Ok && (await host.ApplyPluginAsync(reload.Ticket)).Ok && Same(2),"explicit reload");
+Check(!(await host.CheckDirectoryAsync("重载","../LiveProbe")).Ok,"reject path in name");
+await host.SetMaintenanceAsync(false);
+File.Copy(Source(1),path,true);
+var hold=await host.CheckDirectoryAsync("更新");
+Check(hold.Message.Contains("仅暂存") && (await host.ApplyPluginAsync(hold.Ticket)).Ok && Same(2),"disabled direct overwrite only stages");
+await host.SetMaintenanceAsync(true);
+File.WriteAllBytes(path,[]);
+var shortFile=await host.CheckDirectoryAsync("更新","LiveProbe");
+Check(!shortFile.Ok && Same(2),"empty overwrite restores launch image");
+if(args.Length==1) {
+    var root=Path.GetFullPath(args[0]);
+    string[] protectedNames=["PGameAPI","PigeonRPG","CustomPlayer","StatusTextManager","ManagedLauncherShutdown","LazyAPI","EdgeStitch","TShockAPI"];
+    foreach(string name in protectedNames) {
+        var dll=Directory.GetFiles(root,name+".dll",SearchOption.AllDirectories).Single();
+        string target=Path.Combine(dir,name+".dll");
+        File.Copy(dll,target);
+        var stageOnly=await host.CheckDirectoryAsync("新增",name);
+        Check(stageOnly.Ok && stageOnly.Message.Contains("仅暂存") &&
+              (await host.ApplyPluginAsync(stageOnly.Ticket)).Ok && !File.Exists(target) &&
+              host.Plugins.Length==2, "protected candidate staged "+name+" "+stageOnly.Message);
+    }
+}
 var stale=await host.CheckPluginAsync(Source(1));
 await host.ShutdownAsync();
 Check(!(await host.ApplyPluginAsync(stale.Ticket)).Ok,"shutdown invalidates ticket");

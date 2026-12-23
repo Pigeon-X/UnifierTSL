@@ -63,6 +63,7 @@ public partial class DotnetPluginHost
         try {
             if (stopping) return Failure("插件宿主正在关闭");
             approved = null;
+            directoryPreview = null;
             Directory.CreateDirectory(Path.GetDirectoryName(DisabledPath)!);
             if (enable) File.Delete(DisabledPath);
             else File.WriteAllText(DisabledPath,"off");
@@ -87,8 +88,26 @@ public partial class DotnetPluginHost
     private static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
 
     // Metadata only. Do not run user constructors, load other DLLs or reorganize the plugin directory here.
+    internal async Task<PluginMaintenanceResult> CheckReloadAsync(string source) {
+        await MaintenanceGate.WaitAsync();
+        try {
+            directoryPreview=null;
+            var check=CheckOne(source,true);
+            if(!Managed || check.Status!="ready" || check.Previous!=check.Sha256) {
+                approved=null;
+                return Failure("当前版本不可重新初始化。"+check.Message);
+            }
+            return check;
+        } finally { MaintenanceGate.Release(); }
+    }
+
     public async Task<PluginMaintenanceResult> CheckPluginAsync(string source) {
         await MaintenanceGate.WaitAsync();
+        try { directoryPreview = null; return CheckOne(source); }
+        finally { MaintenanceGate.Release(); }
+    }
+
+    private PluginMaintenanceResult CheckOne(string source, bool reload = false) {
         try {
             if (stopping) return Failure("插件宿主正在关闭");
             approved = null;
@@ -115,7 +134,7 @@ public partial class DotnetPluginHost
                 !Managed && Directory.Exists(Root) && Directory.EnumerateDirectories(Root).Any(d=>File.Exists(Path.Combine(d,name+".dll")))))
                 return Failure("同名模块已经存在，请手动核对");
             if (old != null && old.LoadStatus != PluginLoadStatus.Loaded) return Failure("原插件状态异常，请安排维护");
-            if (hash == before) return new(true,"same",name+" 已运行相同文件","",hash,before);
+            if (hash == before && !reload) return new(true,"same",name+" 已运行相同文件","",hash,before);
             var candidate = entries[0];
             string entry = candidate.EntryPoint.EntryPointString;
             string summary = $"{name} {old?.Version.ToString() ?? "新增"} → {candidate.Metadata.Version}";
@@ -147,7 +166,6 @@ public partial class DotnetPluginHost
             return new(true,"ready",summary+" · 可在线应用",ticket,hash,before);
         }
         catch (Exception e) { return Failure("检查失败 · "+e.Message); }
-        finally { MaintenanceGate.Release(); }
     }
 
     private static bool DeclaresHotReload(MetadataReader reader,string entry) {
@@ -171,6 +189,14 @@ public partial class DotnetPluginHost
 
     public async Task<PluginMaintenanceResult> ApplyPluginAsync(string ticket) {
         await MaintenanceGate.WaitAsync();
+        try {
+            if (directoryPreview != null) return await ConfirmDirectoryAsync(ticket);
+            return await ApplyOneAsync(ticket);
+        }
+        finally { MaintenanceGate.Release(); }
+    }
+
+    private async Task<PluginMaintenanceResult> ApplyOneAsync(string ticket) {
         try {
             if (stopping || blocked || approved is not { } plan || ticket != plan.Ticket || Environment.TickCount64 > plan.Expires)
                 return Failure("确认号无效或已过期，请重新检查");
@@ -196,6 +222,7 @@ public partial class DotnetPluginHost
             using var lease = pauseForAdd ? UnifiedServerCoordinator.TryPauseAdmissions() : null;
             if (pauseForAdd && lease == null) return Failure("连接正在变化，请重新检查");
             string target = location.FilePath;
+            if (!Managed) CacheImage(location, image);
             string? backup = null;
             bool written = false, committed = false;
             void Publish() {
@@ -247,7 +274,6 @@ public partial class DotnetPluginHost
             }
         }
         catch (Exception e) { return Failure("执行失败 · "+e.Message); }
-        finally { MaintenanceGate.Release(); }
     }
 
     private async Task<PluginMaintenanceResult> AddOneAsync(DotnetPluginInfo info,byte[] image,Action persist) {
