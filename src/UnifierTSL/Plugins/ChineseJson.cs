@@ -12,17 +12,21 @@ public static class ChineseJson
 {
     private sealed class Names
     {
-        public readonly Dictionary<string,string> Forward = new(StringComparer.Ordinal);
-        public readonly Dictionary<string,string> Reverse = new(StringComparer.Ordinal);
-        public Names(string fields)
+        private readonly Dictionary<string, (string Native, string Chinese)> aliases = new(StringComparer.OrdinalIgnoreCase);
+        public Names(string fields, params (string Alias, string Canonical)[] legacy)
         {
             foreach (var token in fields.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 var pair = token.Split('=');
-                Forward.Add(pair[0], pair[1]);
-                Reverse.Add(pair[1], pair[0]);
+                aliases.Add(pair[0], (pair[0], pair[1]));
+                aliases.Add(pair[1], (pair[0], pair[1]));
             }
+            foreach (var (alias, canonical) in legacy)
+                aliases.Add(alias, aliases[canonical]);
         }
+
+        public string Resolve(string key, bool write) =>
+            aliases.TryGetValue(key, out var pair) ? (write ? pair.Chinese : pair.Native) : key;
     }
 
     private static readonly Dictionary<string,Names> Maps = new(StringComparer.OrdinalIgnoreCase)
@@ -47,10 +51,10 @@ public static class ChineseJson
         ["aliases"] = new("version=版本 bypassPermission=绕过权限 entries=别名列表 newCommand=新指令 sourceCommand=原指令 enabled=启用 supplement=补充参数 notSource=禁用原指令 condition=条件 cooldownSeconds=冷却秒 shareCooldown=共享冷却"),
         ["boss"] = new("Boss限制模式=首领限制模式 BOSS限制=启用首领限制 新BOSS召唤最低人数=新首领召唤最低人数 BossSummonOverrides=首领召唤例外 QuitLimitEnabled=启用退出限制 LateCompEnabled=启用后期补偿 GhostRespawnSeconds=幽灵复活秒数 TimeLockEnabled=启用时间锁 WorldId=世界编号 ServerStartTime=开服时间 TimeSchedule=解锁时间表 BlockLockedBossSpawn=阻止未解锁首领生成 Day=天数 Name=名称 Time=时间")
     };
-    private static readonly Dictionary<string,Names> Values = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string,Names> Values = new(StringComparer.OrdinalIgnoreCase)
     {
         ["launcher.joinServer"] = new("none=不指定 first=首个世界 random=随机世界"),
-        ["launcher.difficulty"] = new("normal=普通 expert=专家 master=大师 journey=旅途"),
+        ["launcher.difficulty"] = new("normal=普通 expert=专家 master=大师 creative=旅途", ("journey", "creative")),
         ["launcher.evil"] = new("random=随机 corruption=腐化 crimson=猩红"),
         ["launcher.size"] = new("small=小型 medium=中型 large=大型"),
         ["launcher.mode"] = new("txt=文本 sqlite=数据库 none=关闭"),
@@ -64,10 +68,35 @@ public static class ChineseJson
     public static string Read(string schema, string json) => ConvertNames(schema, json, false);
     public static string Write(string schema, string json) => ConvertNames(schema, json, true);
 
+    // 逐项读写的 Newtonsoft 转换器复用同一份键名，不对整份礼包或玩家记录再做转换。
+    public static string FieldName(string schema, string key, bool write) => Maps[schema].Resolve(key, write);
+
+    // 固定结构只进入有配置字段的子节点。首领例外、扩展字典、玩家记录中的键是数据。
+    private static bool HasChildFields(string schema, string key) => schema switch {
+        "launcher" => key is "launcher" or "logging" or "autoStartServers" or "consoleStatus",
+        "ssc" => key == "StartingInventory",
+        "policy" => false,
+        "status" => key is "Settings" or "StatusTextSettings",
+        "reward" => key is "PlayerPacks" or "SponsorPacks",
+        "progressbag" => key is "礼包" or "礼包奖励" or "Bags" or "Award",
+        "commands" => key is "标牌" or "开关" or "区域",
+        "aliases" => key == "entries",
+        "boss" => key == "TimeSchedule",
+        // RPG 的配置分布在多层模块和列表中。
+        _ => true
+    };
+
     private static string ConvertNames(string schema, string json, bool write)
     {
+        schema = schema.ToLowerInvariant();
         var names = Maps[schema];
-        var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties=false });
+        // 赞助礼包一直允许手写注释和尾逗号，启动配置等仍按严格 JSON 读取。
+        bool reward = schema == "reward";
+        var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions {
+            AllowDuplicateProperties = false,
+            AllowTrailingCommas = reward,
+            CommentHandling = reward ? JsonCommentHandling.Skip : JsonCommentHandling.Disallow
+        });
         if (root is not JsonObject && root is not JsonArray) throw new JsonException("配置必须是对象或数组。");
         Visit(root);
         return root.ToJsonString(Options);
@@ -79,18 +108,15 @@ public static class ChineseJson
             for (int i=0; i<obj.Count; i++)
             {
                 var (key, value) = obj.GetAt(i);
-                string native = names.Reverse.GetValueOrDefault(key, key);
-                string target = write ? names.Forward.GetValueOrDefault(native, key) : native;
+                string native = names.Resolve(key, false);
+                string target = write ? names.Resolve(key, true) : native;
                 if (target != key && obj.ContainsKey(target))
-                    throw new JsonException($"配置字段重复：{key} 与 {target}");
+                    throw new JsonException($"配置字段重复：{obj.GetPath()} 下的{names.Resolve(key, true)}（{native}，英文名忽略大小写）。");
                 if (target != key) { obj.RemoveAt(i); obj.Insert(i, target, value); }
                 if (value is JsonValue scalar && scalar.TryGetValue<string>(out var text) &&
-                    Values.TryGetValue(schema+"."+native, out var values) &&
-                    (write ? values.Forward : values.Reverse).TryGetValue(text, out var translated))
-                    obj[target] = translated;
-                if (schema == "boss" && native == "BossSummonOverrides") continue;
-                if (schema == "launcher" && native is not ("launcher" or "logging" or "autoStartServers" or "consoleStatus")) continue;
-                Visit(value);
+                    Values.TryGetValue(schema+"."+native, out var values))
+                    obj[target] = values.Resolve(text, write);
+                if (value is JsonObject or JsonArray && HasChildFields(schema, native)) Visit(value);
             }
         }
     }
