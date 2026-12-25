@@ -381,6 +381,12 @@ namespace TShockAPI
             account ??= TShock.UserAccounts.GetUserAccountByName(tsPlayer.Name);
             tsPlayer.CaptureJoin(server, transfer);
 
+            if (!transfer && JoinRegistration.TryDefer(tsPlayer)) {
+                args.HandleMode = PacketHandleMode.Cancel;
+                args.StopPropagation = true;
+                return;
+            }
+
             bool matchedDevice = !transfer && !DimensionTransfer.Live && account != null &&
                 MainlineRules.AllowUuid(account.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin) &&
                 TShock.UserAccounts.IsVerifiedDevice(account, tsPlayer.UUID);
@@ -441,7 +447,7 @@ namespace TShockAPI
                 tsPlayer.RequiresPassword = true;
                 if (DimensionTransfer.Enabled && !DimensionTransfer.Live && account != null && !setting.DisableLoginBeforeJoin)
                     server.NetMessage.SendData((int)PacketTypes.Status, tsPlayer.Index, -1,
-                        NetworkText.FromLiteral("请输入主城角色账号密码。群绑定只用于生存服白名单。"));
+                        NetworkText.FromLiteral("请输入角色密码。忘记密码请用已核验的 QQ 在群里发 /找回 角色名。"));
                 server.NetMessage.SendData((int)PacketTypes.PasswordRequired, tsPlayer.Index);
                 args.HandleMode = PacketHandleMode.Cancel;
                 args.StopPropagation = true;
@@ -1002,6 +1008,50 @@ namespace TShockAPI
             }
         }
 
+        internal static bool FinishOwnerLogin(TSPlayer player, ServerContext server, string credential, Func<bool> current) {
+            if (!current() || Hooks.PlayerHooks.OnPlayerPreLogin(player, player.Name, credential) || !current()) return false;
+            var account = TShock.UserAccounts.GetUserAccountByName(player.Name);
+            if (account == null || account.Name != player.Name || !account.VerifyPassword(credential) ||
+                !current() || !player.RequiresPassword) return false;
+            return FinishPasswordLogin(player,server,account,current,temporary:true);
+        }
+
+        private static bool FinishPasswordLogin(TSPlayer tsPlayer, ServerContext server, TShockAPI.DB.UserAccount account,
+            Func<bool> StillConnected, bool temporary) {
+            var setting = TShock.Config.GlobalSettings;
+            tsPlayer.RequiresPassword = false;
+            if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
+                tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
+
+            var group = TShock.Groups.GetGroupByName(account.Group);
+            if (!TShock.Groups.AssertGroupValid(tsPlayer, group, true) || !StillConnected()) return false;
+            if (!tsPlayer.BeginCharacterLogin(server, account, group!, false, true, out var failure)) {
+                tsPlayer.RejectCharacterLogin(failure);
+                return false;
+            }
+            tsPlayer.LoginFailsBySsi = false;
+
+            if (tsPlayer.HasPermission(Permissions.ignorestackhackdetection))
+                tsPlayer.IsDisabledForStackDetection = false;
+
+            if (tsPlayer.HasPermission(Permissions.usebanneditem))
+                tsPlayer.IsDisabledForBannedWearable = false;
+
+
+            tsPlayer.SendMessage(GetString($"Authenticated as {tsPlayer.Name} successfully."), Color.LimeGreen);
+            server.Log.Info(GetString($"{tsPlayer.Name} authenticated successfully as user {tsPlayer.Name}."));
+            if (temporary) TShock.UserAccounts.ForgetVerifiedDevice(account);
+            else if (!DimensionTransfer.Live && MainlineRules.AllowUuid(account.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin))
+                TShock.UserAccounts.RememberPasswordLogin(account, tsPlayer.UUID);
+            else {
+                if (!DimensionTransfer.Live) TShock.UserAccounts.ForgetVerifiedDevice(account);
+                TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
+            }
+            Hooks.PlayerHooks.OnPlayerPostLogin(tsPlayer);
+            tsPlayer.CheckPersonalCharacter();
+            return tsPlayer.IsLoggedIn;
+        }
+
         private static void HandlePassword(ref ReceivePacketEvent<SendPassword> args) {
             var tsPlayer = args.GetTSPlayer();
             var server = args.LocalReceiver.Server;
@@ -1037,36 +1087,7 @@ namespace TShockAPI
                 bool accepted = account.VerifyPassword(password);
                 if (!StillConnected()) return;
                 if (accepted) {
-                    tsPlayer.RequiresPassword = false;
-                    if (tsPlayer.State == (int)ConnectionState.AssigningPlayerSlot)
-                        tsPlayer.State = (int)ConnectionState.AwaitingPlayerInfo;
-
-                    var group = TShock.Groups.GetGroupByName(account.Group);
-                    if (!TShock.Groups.AssertGroupValid(tsPlayer, group, true) || !StillConnected()) return;
-                    if (!tsPlayer.BeginCharacterLogin(server, account, group!, false, true, out var failure)) {
-                        tsPlayer.RejectCharacterLogin(failure);
-                        return;
-                    }
-                    tsPlayer.LoginFailsBySsi = false;
-
-                    if (tsPlayer.HasPermission(Permissions.ignorestackhackdetection))
-                        tsPlayer.IsDisabledForStackDetection = false;
-
-                    if (tsPlayer.HasPermission(Permissions.usebanneditem))
-                        tsPlayer.IsDisabledForBannedWearable = false;
-
-
-                    tsPlayer.SendMessage(GetString($"Authenticated as {tsPlayer.Name} successfully."), Color.LimeGreen);
-                    server.Log.Info(GetString($"{tsPlayer.Name} authenticated successfully as user {tsPlayer.Name}."));
-                    if (!DimensionTransfer.Live && MainlineRules.AllowUuid(account.Group, setting.DisableUUIDLogin, setting.DisableSuperAdminUUIDLogin))
-                        TShock.UserAccounts.RememberPasswordLogin(account, tsPlayer.UUID);
-                    else {
-                        if (!DimensionTransfer.Live) TShock.UserAccounts.ForgetVerifiedDevice(account);
-                        TShock.UserAccounts.SetUserAccountUUID(account, tsPlayer.UUID);
-                    }
-                    Hooks.PlayerHooks.OnPlayerPostLogin(tsPlayer);
-                    tsPlayer.CheckPersonalCharacter();
-
+                    FinishPasswordLogin(tsPlayer,server,account,StillConnected,temporary:false);
                     args.HandleMode = PacketHandleMode.Cancel;
                     args.StopPropagation = true;
                     return;

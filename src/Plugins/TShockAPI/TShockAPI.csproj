@@ -17,7 +17,7 @@
 		<PackageId>UTSL.TShock</PackageId>
 		<Version>$(MainlineVersion)</Version>
 		<AssemblyVersion>$(MainlineVersion).0</AssemblyVersion>
-		<FileVersion>$(MainlineVersion).1</FileVersion>
+		<FileVersion>$(MainlineVersion).2</FileVersion>
 		<Title>TShock for Terraria (UnifierTSL Migration)</Title>
 		<AssemblyTitle>TShock for Terraria</AssemblyTitle>
 		<Company>Pryaxis &amp; TShock Contributors</Company>

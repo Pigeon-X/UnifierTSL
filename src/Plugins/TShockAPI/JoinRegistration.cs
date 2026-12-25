@@ -8,6 +8,29 @@ namespace TShockAPI;
 public static class JoinRegistration
 {
     public static Func<TSPlayer, string?>? Prompt { get; set; }
+    // Trusted city provider. Its callback still has to supply a valid account password.
+    public static Func<TSPlayer, Func<string,bool>, bool>? AwaitOwner { get; set; }
+    internal static bool TryDefer(TSPlayer player) {
+        if (AwaitOwner is not { } provider || !DimensionTransfer.Enabled || DimensionTransfer.Live ||
+            player.IsLoggedIn || player.RequiresPassword || player.FinishedHandshake) return false;
+        var visit = new WorldVisit(player);
+        var world = visit.World;
+        var socket = world.Netplay.Clients[player.Index].Socket;
+        var device = player.UUID;
+        bool Current() => world.Dispatcher.CheckAccess() && world.IsRunning && visit.Current &&
+            !world.Main.ServerSideCharacter && !player.IsLoggedIn && !player.FinishedHandshake &&
+            ReferenceEquals(AwaitOwner,provider) && device == player.UUID && DimensionTransfer.Enabled &&
+            !DimensionTransfer.Live && socket != null &&
+            world.Netplay.Clients[player.Index].Status == Terraria.RemoteClient.ConnStatus.Active &&
+            UnifierTSL.UnifiedServerCoordinator.GetClientCurrentlyServer(player.Index) == world &&
+            ReferenceEquals(socket,world.Netplay.Clients[player.Index].Socket) &&
+            !TShock.Config.GlobalSettings.DisableLoginBeforeJoin && string.IsNullOrEmpty(TShock.Config.GlobalSettings.ServerPassword);
+        var join = new DeferredJoin(() => Current() && player.RequiresPassword,
+            credential => GetDataHandlers.FinishOwnerLogin(player, world, credential, Current));
+        if (!provider(player, join.Complete)) return false;
+        join.Arm();
+        return true;
+    }
     private sealed record Offer(Func<TSPlayer, string?> Provider, string Name, string Device, WorldVisit Visit);
     private static readonly ConditionalWeakTable<TSPlayer, Offer> Pending = new();
 

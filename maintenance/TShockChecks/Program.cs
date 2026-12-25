@@ -1,6 +1,22 @@
 using TShockAPI;
 
 int checks = 0;
+int resumed = 0;
+bool current = true;
+bool Verify(string credential) { resumed++; return credential == "fixture"; }
+var accepted = new DeferredJoin(() => current, Verify);
+Check(!accepted.Complete("fixture") && resumed == 0, "no approval before an offer");
+accepted.Arm();
+Check(accepted.Complete("fixture") && !accepted.Complete("fixture") && resumed == 1, "only one confirmation");
+var changed = new DeferredJoin(() => current, Verify);
+changed.Arm();
+current = false;
+Check(!changed.Complete("fixture") && resumed == 1, "connection changed before approval");
+current = true;
+Check(!changed.Complete("fixture") && resumed == 1, "no reuse on reconnect");
+var denied = new DeferredJoin(() => current, Verify);
+denied.Arm();
+Check(!denied.Complete("wrong") && !denied.Complete("fixture") && resumed == 2, "normal password verification still required");
 void Check(bool result, string subject) {
     if (!result) throw new Exception(subject);
     checks++;

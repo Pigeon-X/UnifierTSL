@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../src/Plugins/TShockAPI/DB/DeviceStamp.cs" Link="DeviceStamp.cs" />
     <Compile Include="../../src/Plugins/TShockAPI/MainlineRules.cs" Link="MainlineRules.cs" />
+    <Compile Include="../../src/Plugins/TShockAPI/DeferredJoin.cs" Link="DeferredJoin.cs" />
   </ItemGroup>
 </Project>
